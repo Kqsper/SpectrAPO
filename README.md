@@ -20,29 +20,25 @@
 SpectrAPO works like [Equalizer APO](https://sourceforge.net/projects/equalizerapo/): it is a Windows **Audio Processing Object (APO)**, a component loaded by the Windows audio engine into your microphone's signal chain. Your voice is processed **before** it reaches any application, so there is **nothing to configure in Discord, OBS, Teams, games...** and no virtual microphone to select.
 
 ```
-Microphone ─► Windows audio engine ─► [ SpectrAPO: noise suppression ─► gate ─► EQ ─► compressor ─► ... ─► effects ] ─► Discord / OBS / ...
-                                                          ▲
-                              SpectrAPO.exe ── live settings ── modern interface
+Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
 ```
 
 ## Features
 
 **Voice processing**
-- 🔇 **Noise suppression** based on [RNNoise](https://github.com/xiph/rnnoise) (neural network, voice-preserving tuning)
-- 🚪 **Noise gate** with hysteresis and look-ahead
-- 🎚️ **20-band equalizer** (linear-phase FIR) with live voice analysis, target curves and **Auto-EQ**
-- 📉 **Compressor**, **De-esser** (split-band) and **Gain**
+- **Noise suppression** based on [RNNoise](https://github.com/xiph/rnnoise) (neural network, voice-preserving tuning)
+- **Noise gate** with hysteresis and look-ahead
+- **20-band equalizer** (linear-phase FIR) with live voice analysis, target curves and **Auto-EQ**
+- **Compressor**, **De-esser** (split-band) and **Gain**
 
 **Effects**
-- 🧑‍🎤 **Pitch** (deeper / higher voice, formants follow), **Vibrato**, **Megaphone**
-- 🔁 **Delay** (echo) and **Reverb**
+- **Pitch** (formants follow), **Vibrato**, **Megaphone**
+- **Delay** and **Reverb**
 
 **And more**
-- 🔊 **Soundboard**: 10 sounds (.mp3, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers
-- 🔌 **VST2 plugins** (64-bit): add your own effects
-- 🧩 **Plugin API**: write your own plugin ([`common/SpectrAPOPlugin.h`](common/SpectrAPOPlugin.h))
-- ⌨️ Global hotkeys, drag-free processing **order** for every plugin, tray icon, start with Windows
-- 🌍 Interface in **English, Français, Español and Deutsch** (follows the Windows language)
+- **Soundboard**: 10 sounds (.mp3, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers
+- **VST2 plugins** (64-bit): add your own effects
+- **Plugin API**: write your own plugin ([`common/SpectrAPOPlugin.h`](common/SpectrAPOPlugin.h))
 
 ## Installation
 
@@ -51,7 +47,6 @@ Requirements: **Windows 10 or 11, 64-bit**, and microphone "audio enhancements" 
 1. Download **`SpectrAPO-Setup.exe`** from the [latest release](../../releases/latest) and run it.
    *(Prefer a portable version? Download `SpectrAPO-<version>-x64.zip`, unzip it and run `SpectrAPO.exe`, keeping the 13 files in the same folder.)*
 2. Open **SpectrAPO**, choose your microphone and click **Install on this microphone** (the Windows audio service restarts for ~2 seconds).
-3. Click a card to adjust a plugin. Everything is applied live.
 
 > Windows may show a SmartScreen warning until the release is signed (see [Code signing policy](#code-signing-policy)). Click *More info → Run anyway*.
 
@@ -64,12 +59,9 @@ Your settings (`HKLM\SOFTWARE\SpectrAPO`, `C:\ProgramData\SpectrAPO`) and the AP
 
 ## Troubleshooting
 
-- **Log file**: `C:\ProgramData\SpectrAPO\spectrapo.log`. It is the first thing to look at (and to attach to a bug report).
 - **Nothing happens**: check that audio enhancements are enabled for the microphone, and that an application is capturing it.
-- **Windows 11 with Memory Integrity (HVCI) / strict Secure Boot**: an unsigned APO can be refused. Use a signed release.
+- **Windows 11 with Memory Integrity (HVCI) / strict Secure Boot**: an unsigned APO can be refused.
 - **Discord**: disable its automatic gain control if you want your own level to be respected.
-
-More details (every plugin and setting, hotkeys, presets, VST2, shared files): [full documentation](docs/DOCUMENTATION.fr.md) *(French)*.
 
 ## Why does it need administrator rights?
 
