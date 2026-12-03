@@ -17,7 +17,7 @@
 
 ## What is it?
 
-SpectrAPO works like [Equalizer APO](https://sourceforge.net/projects/equalizerapo/): it is a Windows **Audio Processing Object (APO)**, a component loaded by the Windows audio engine into your microphone's signal chain. Your voice is processed **before** it reaches any application, so there is **nothing to configure in Discord, OBS, Teams, games...** and no virtual microphone to select.
+SpectrAPO is a Windows **Audio Processing Object (APO)**, a component loaded by the Windows audio engine into your microphone's signal chain. Your voice is processed **before** it reaches any application, so there is **nothing to configure in Discord, OBS, Teams, games...** and no virtual microphone to select.
 
 ```
 Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
@@ -91,10 +91,6 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 ### Privacy policy
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. SpectrAPO does not contain any network code: it does not collect, send or receive any data, and has no telemetry. Settings, logs and sounds stay on your computer (`HKLM\SOFTWARE\SpectrAPO`, `C:\ProgramData\SpectrAPO`).
-
-## Releases
-
-Pushing a tag such as `v1.0.0` runs the workflow: it builds the 13 files in x64 Release, signs them with SignPath (once the project is approved and configured), builds the installer from the signed files, signs it too, and publishes a GitHub release containing `SpectrAPO-Setup.exe`, `SpectrAPO-<tag>-x64.zip`, `THIRD-PARTY-NOTICES.txt` and `LICENSE`.
 
 ## Contact
 
