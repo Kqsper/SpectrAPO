@@ -11,6 +11,8 @@
 
 [Download](../../releases/latest)
 
+<img src="docs/screenshot.png" alt="SpectrAPO interface" width="700">
+
 </div>
 
 ---
@@ -31,12 +33,16 @@ Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
 - **20-band equalizer** (linear-phase FIR) with live voice analysis, target curves and **Auto-EQ**
 - **Compressor**, **De-esser** (split-band) and **Gain**
 
+<img src="docs/equalizer.png" alt="Equalizer" width="500">
+
 **Effects**
 - **Pitch** (formants follow), **Vibrato**, **Megaphone**
 - **Delay** and **Reverb**
+- Each effect can be turned on and off with its own **hotkey**
 
 **And more**
-- **Soundboard**: 10 sounds (.mp3, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers
+- **Soundboard**: 10 sounds (.mp3 / .wav, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers. Effects can be applied to the sounds
+- **5-second audio recording**
 - **VST2 plugins** (64-bit): add your own effects
 
 ## Installation
