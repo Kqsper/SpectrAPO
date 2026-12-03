@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for SpectrAPO.
+  The submitted artifact is a ZIP (built by .github/workflows/build.yml) that
+  contains the 13 binaries below plus LICENSE and THIRD-PARTY-NOTICES.txt at its root.
+  Only our own binaries are signed.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="SpectrAPO.exe" />
+      <include path="SpectrAPO_APO.dll" />
+      <include path="gain.dll" />
+      <include path="equalizer.dll" />
+      <include path="reverb.dll" />
+      <include path="delay.dll" />
+      <include path="pitch.dll" />
+      <include path="megaphone.dll" />
+      <include path="vibrato.dll" />
+      <include path="deesser.dll" />
+      <include path="compressor.dll" />
+      <include path="noisegate.dll" />
+      <include path="noisesuppression.dll" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
