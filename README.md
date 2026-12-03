@@ -94,4 +94,8 @@ This program will not transfer any information to other networked systems unless
 
 ## Releases
 
-Pushing a tag such as `v22` runs the workflow: it builds the 13 files in x64 Release, signs them with SignPath (once the project is approved and configured), builds the installer from the signed files, signs it too, and publishes a GitHub release containing `SpectrAPO-Setup.exe`, `SpectrAPO-<tag>-x64.zip`, `THIRD-PARTY-NOTICES.txt` and `LICENSE`.
+Pushing a tag such as `v1.0.0` runs the workflow: it builds the 13 files in x64 Release, signs them with SignPath (once the project is approved and configured), builds the installer from the signed files, signs it too, and publishes a GitHub release containing `SpectrAPO-Setup.exe`, `SpectrAPO-<tag>-x64.zip`, `THIRD-PARTY-NOTICES.txt` and `LICENSE`.
+
+## Contact
+
+Suggestions, ideas or feedback? Send me a DM on Discord: **Kaspeerrrr**
