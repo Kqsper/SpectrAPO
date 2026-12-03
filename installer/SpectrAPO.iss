@@ -77,7 +77,7 @@ Name: "{autoprograms}\SpectrAPO"; Filename: "{app}\SpectrAPO.exe"
 Name: "{autodesktop}\SpectrAPO"; Filename: "{app}\SpectrAPO.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\SpectrAPO.exe"; Description: "{cm:LaunchProgram,SpectrAPO}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\SpectrAPO.exe"; Description: "{cm:LaunchProgram,SpectrAPO}"; Flags: nowait postinstall skipifsilent shellexec
 
 [Code]
 procedure KillApp;
