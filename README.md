@@ -25,6 +25,8 @@ SpectrAPO is a Windows **Audio Processing Object (APO)**, a component loaded by 
 Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
 ```
 
+<img src="docs/interface.png" alt="SpectrAPO interface" width="700">
+
 ## Features
 
 **Voice processing**
@@ -44,6 +46,8 @@ Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
 - **Soundboard**: 10 sounds (.mp3 / .wav, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers. Effects can be applied to the sounds
 - **5-second audio recording**
 - **VST2 plugins** (64-bit): add your own effects
+
+<img src="docs/soundboard.png" alt="Soundboard" width="600">
 
 ## Installation
 
