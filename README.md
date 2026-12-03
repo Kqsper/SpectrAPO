@@ -90,9 +90,11 @@ Full license texts: [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt), also s
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+**Status:** code signing is planned. Releases are currently **unsigned**. Once it is set up, releases will be signed as described below.
 
-* **Which files are signed**: only the binaries built from this repository (`SpectrAPO.exe`, `SpectrAPO_APO.dll`, the 11 plugin `.dll` files and the installer `SpectrAPO-Setup.exe`), produced by the GitHub Actions workflow [`build.yml`](.github/workflows/build.yml) from a tagged commit. No third-party binary is signed.
+Once set up, releases will use free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+* **Which files will be signed**: only the binaries built from this repository (`SpectrAPO.exe`, `SpectrAPO_APO.dll`, the 11 plugin `.dll` files and the installer `SpectrAPO-Setup.exe`), produced by the GitHub Actions workflow [`build.yml`](.github/workflows/build.yml) from a tagged commit. No third-party binary will be signed.
 * **Roles**:
   * Committers and reviewers: [@Kqsper](https://github.com/Kqsper) and the repository contributors
   * Approvers: [@Kqsper](https://github.com/Kqsper)
