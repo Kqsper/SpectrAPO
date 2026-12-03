@@ -9,7 +9,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0078D6)
 [![Latest release](https://img.shields.io/github/v/release/Kqsper/SpectrAPO?label=download)](../../releases/latest)
 
-[Download](../../releases/latest) · [Français](README.fr.md) · [Full documentation (FR)](docs/DOCUMENTATION.fr.md)
+[Download](../../releases/latest)
 
 </div>
 
@@ -38,7 +38,6 @@ Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
 **And more**
 - **Soundboard**: 10 sounds (.mp3, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers
 - **VST2 plugins** (64-bit): add your own effects
-- **Plugin API**: write your own plugin ([`common/SpectrAPOPlugin.h`](common/SpectrAPOPlugin.h))
 
 ## Installation
 
@@ -66,19 +65,6 @@ Your settings (`HKLM\SOFTWARE\SpectrAPO`, `C:\ProgramData\SpectrAPO`) and the AP
 ## Why does it need administrator rights?
 
 An APO is loaded by the Windows audio engine (`audiodg.exe`) so that it can process the microphone for all applications. Registering it requires writing to protected places (`HKLM` registry, `Program Files`) and restarting the audio service, which only administrators can do. SpectrAPO contains no network code; see the privacy policy below.
-
-## For developers: build from source
-
-> **You do not need this to use SpectrAPO.** Users just download `SpectrAPO-Setup.exe` from the [Releases](../../releases/latest) page. This section is only for people who want to modify the code.
-
-Requirements: Visual Studio 2022 (C++ workload), Windows 10/11 SDK, CMake 3.20+. **x64 only** (`audiodg.exe` is 64-bit).
-
-```
-cmake -B build -A x64
-cmake --build build --config Release
-```
-
-The 13 files (`SpectrAPO.exe`, `SpectrAPO_APO.dll` and 11 plugin DLLs) end up in `build\bin`. Keep them together. The installer is built with [Inno Setup](https://jrsoftware.org/isinfo.php) from [`installer/SpectrAPO.iss`](installer/SpectrAPO.iss), and releases are built by [GitHub Actions](.github/workflows/build.yml) when a `v*` tag is pushed.
 
 ## License
 
