@@ -58,6 +58,8 @@ Requirements: **Windows 10 or 11, 64-bit**, and microphone "audio enhancements" 
 
 > Windows may show a SmartScreen warning until the release is signed (see [Code signing policy](#code-signing-policy)). Click *More info → Run anyway*.
 
+> **Do I have to keep SpectrAPO open?** No. Once installed on your microphone, the voice processing keeps working even when the SpectrAPO window is closed or the program is not running at all (it is the Windows audio engine that applies it). However, the **hotkeys** (effects on/off, soundboard) only work while SpectrAPO is running, so keep it running in the background (tray icon) if you use them.
+
 ### Uninstall
 
 1. Open SpectrAPO and click **Uninstall** on each microphone where it is installed. This restores the original microphone settings.

@@ -2472,11 +2472,15 @@ static void MixWheel(int wid, int delta)
     Redraw();
 }
 // Le minuteur des niveaux ne tourne que si le panneau est déplié ET la fenêtre visible (pas réduite dans la zone de notification)
+static void MixFreeIcons();
 static void UpdateMixTimer()
 {
+    // Le mixeur (COM, notifications, compteurs, icônes, minuteurs) n'existe QUE tant que l'onglet « Mixeur » est affiché et la fenêtre visible :
+    // dès qu'on change d'onglet, qu'on ouvre un plugin, qu'on réduit la fenêtre ou qu'on la cache, tout est arrêté et libéré.
     const bool need = g_mixOpen && g_detail < 0 && g_hwnd && IsWindowVisible(g_hwnd) && !IsIconic(g_hwnd);
     if (g_hwnd && need != g_mixTimerOn) {
-        if (need) SetTimer(g_hwnd, 5, 33, nullptr); else KillTimer(g_hwnd, 5);
+        if (need) { MixStart(g_hwnd); MixClampScroll(); SetTimer(g_hwnd, 5, 33, nullptr); }
+        else { KillTimer(g_hwnd, 5); KillTimer(g_hwnd, 6); MixStop(); MixFreeIcons(); }
         g_mixTimerOn = need;
     }
 }
@@ -2484,9 +2488,9 @@ static void MixOpenClose(bool open)
 {
     if (open == g_mixOpen) return;
     g_mixOpen = open;
-    if (open) { g_mixScroll = 0; g_dragMix = -1; MixStart(g_hwnd); MixClampScroll(); }
-    else { if (g_hwnd) KillTimer(g_hwnd, 6); g_dragMix = -1; MixStop(); }
-    UpdateMixTimer();
+    g_dragMix = -1;
+    if (open) g_mixScroll = 0;
+    UpdateMixTimer();   // démarre ou arrête (et libère) le mixeur
 }
 
 static int HitTest(int px, int py)
@@ -3083,10 +3087,11 @@ static void DrawBtn(Graphics& g, int id, const wchar_t* text, int style)
     Txt(g, text, 14, true, tc, RF(r), StringAlignmentCenter);
 }
 
-static void DrawMicIcon(Graphics& g, float x, float y, Pen& pen)
+static void DrawMicIcon(Graphics& g, float x, float y, Pen& pen, const Color* capCol = nullptr)   // capCol : couleur du haut du micro (le reste garde la couleur du stylo)
 {
     GraphicsPath cap; RoundPath(cap, RectF(x - 5, y - 17, 10, 19), 5);
-    g.DrawPath(&pen, &cap);
+    if (capCol) { Pen cp(*capCol, pen.GetWidth()); cp.SetStartCap(LineCapRound); cp.SetEndCap(LineCapRound); g.DrawPath(&cp, &cap); }
+    else g.DrawPath(&pen, &cap);
     g.DrawArc(&pen, x - 10, y - 8, 20.0f, 20.0f, 0.0f, 180.0f);
     g.DrawLine(&pen, x, y + 12, x, y + 17);
     g.DrawLine(&pen, x - 6, y + 17, x + 6, y + 17);
@@ -4114,14 +4119,15 @@ static void DrawSpeakerIcon(Graphics& g, float cx, float cy, Color col, bool mut
 }
 
 // Logo du bouton « Mixeur » : 3 curseurs verticaux
-static void DrawMixerIcon(Graphics& g, float cx, float cy, Color col)
+static void DrawMixerIcon(Graphics& g, float cx, float cy, Color col, const Color* midKnob = nullptr)   // midKnob : couleur du curseur du centre
 {
     Pen p(col, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
     SolidBrush br(col);
     static const float ox[3] = { -8.0f, 0.0f, 8.0f }, oy[3] = { -3.0f, 4.0f, -1.0f };
     for (int k = 0; k < 3; ++k) {
         g.DrawLine(&p, cx + ox[k], cy - 9.0f, cx + ox[k], cy + 9.0f);
-        g.FillEllipse(&br, cx + ox[k] - 3.5f, cy + oy[k] - 3.5f, 7.0f, 7.0f);
+        if (k == 1 && midKnob) { SolidBrush kb(*midKnob); g.FillEllipse(&kb, cx + ox[k] - 3.5f, cy + oy[k] - 3.5f, 7.0f, 7.0f); }
+        else g.FillEllipse(&br, cx + ox[k] - 3.5f, cy + oy[k] - 3.5f, 7.0f, 7.0f);
     }
 }
 
@@ -4134,10 +4140,10 @@ static void DrawTabIcon(Graphics& g, int t, float cx, float cy, Color col)
     if (t == TAB_MIC) {
         g.ScaleTransform(0.72f, 0.72f);
         Pen p(col, 2.5f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
-        DrawMicIcon(g, 0.0f, 0.0f, p);
+        DrawMicIcon(g, 0.0f, 0.0f, p, &cYellow);   // haut du micro en jaune, socle de la couleur de l'onglet
     } else if (t == TAB_MIX) {
         g.ScaleTransform(1.2f, 1.2f);
-        DrawMixerIcon(g, 0.0f, 0.0f, col);
+        DrawMixerIcon(g, 0.0f, 0.0f, col, &cYellow);   // seul le curseur du centre est jaune
     } else if (t == TAB_FX) {   // étincelles (effets)
         const float PI = 3.14159265f;
         auto star = [&](float x, float y, float r) {
@@ -4149,7 +4155,9 @@ static void DrawTabIcon(Graphics& g, int t, float cx, float cy, Color col)
             g.FillPolygon(&br, pts, 8);
         };
         star(-2.0f, 2.5f, 10.0f);
-        star(8.0f, -8.0f, 5.0f);
+        { SolidBrush yb(cYellow); PointF pts[8]; const float x = 8.0f, y = -8.0f, r = 5.0f;   // petite étoile en haut à droite : jaune
+          for (int i = 0; i < 8; ++i) { const float a = (float)i * PI / 4.0f - PI / 2.0f, rr = (i % 2 == 0) ? r : r * 0.3f; pts[i] = PointF(x + rr * cosf(a), y + rr * sinf(a)); }
+          g.FillPolygon(&yb, pts, 8); }
         star(8.5f, 8.5f, 3.2f);
     } else {   // soundboard : 4 pads
         for (int r = 0; r < 2; ++r)
@@ -4193,18 +4201,18 @@ static void DrawSidebar(Graphics& g)
 
 // Logo des applications du mixeur : vraie icône du .exe (mise en cache) ; null = pas d'icône (sons système, processus inaccessible)
 static std::map<std::wstring, Bitmap*> g_mixIcons;
-static Bitmap* MixIconFor(const MixApp& a)
+static Bitmap* MixIconForKey(const std::wstring& key)
 {
-    if (a.system || a.key.empty() || a.key[0] == L'*' || a.key.compare(0, 4, L"pid:") == 0) return nullptr;
-    auto it = g_mixIcons.find(a.key);
+    if (key.empty() || key[0] == L'*' || key.compare(0, 4, L"pid:") == 0) return nullptr;
+    auto it = g_mixIcons.find(key);
     if (it != g_mixIcons.end()) return it->second;
     Bitmap* bmp = nullptr;
     HICON hi = nullptr;
     UINT iid = 0;
-    if (PrivateExtractIconsW(a.key.c_str(), 0, 64, 64, &hi, &iid, 1, 0) < 1 || !hi) {
+    if (PrivateExtractIconsW(key.c_str(), 0, 64, 64, &hi, &iid, 1, 0) < 1 || !hi) {
         HICON hiSmall = nullptr;
         hi = nullptr;
-        if (ExtractIconExW(a.key.c_str(), 0, &hi, &hiSmall, 1) < 1) hi = nullptr;
+        if (ExtractIconExW(key.c_str(), 0, &hi, &hiSmall, 1) < 1) hi = nullptr;
         if (hiSmall) DestroyIcon(hiSmall);
     }
     if (hi) {
@@ -4212,9 +4220,11 @@ static Bitmap* MixIconFor(const MixApp& a)
         if (b && b->GetLastStatus() == Ok) bmp = b; else delete b;
         DestroyIcon(hi);
     }
-    g_mixIcons[a.key] = bmp;
+    g_mixIcons[key] = bmp;
     return bmp;
 }
+static Bitmap* MixIconFor(const MixApp& a) { return a.system ? nullptr : MixIconForKey(a.key); }
+static void MixFreeIcons() { for (auto& kv : g_mixIcons) delete kv.second; g_mixIcons.clear(); }   // onglet Mixeur quitté : plus aucune icône en mémoire
 
 // Page « Mixeur » : sortie audio, puis une carte verticale par application (icône, nom, curseur vertical avec niveau en direct translucide, %, muet)
 static void DrawMixPage(Graphics& g)
@@ -4298,25 +4308,13 @@ static void DrawMixPage(Graphics& g)
             const RectF col(cx - colW * 0.5f, ty0 - 8.0f, colW, ty1 - ty0 + 16.0f);
             FillRound(g, col, 13.0f, Color(20, 255, 255, 255));
             const float lv = std::max(0.0f, std::min(1.0f, a.level));
-            // hauteurs (en pixels) du niveau en direct et de la traînée ; le haut du niveau en direct est plat et aligné sur un pixel entier :
-            // la traînée s'arrête pile dessus, sans coin arrondi ni chevauchement (aucune démarcation visible)
+            // niveau en direct et traînée : deux « pilules » arrondies de même largeur, alignées en bas ; la traînée (toujours >= niveau en direct)
+            // est dessinée dessous. Alpha 40 + alpha 66 par-dessus = même rendu qu'avant pour le niveau en direct (alpha 96), bout arrondi comme la traînée.
             const float colBot = col.Y + col.Height;
             const float liveH = lv > 0.01f ? std::max(14.0f, col.Height * lv) : 0.0f;
             const float trH = std::max(0.0f, std::min(1.0f, a.trail)) > 0.01f ? std::max(14.0f, col.Height * std::min(1.0f, a.trail)) : 0.0f;
-            const float liveTop = floorf(colBot - liveH);
-            if (trH > liveH + 1.0f) {   // traînée : ancien niveau plus haut que le niveau en direct, plus sombre (alpha 40 contre 96)
-                GraphicsState st = g.Save();
-                const float ct = colBot - trH - 1.0f;
-                g.SetClip(RectF(col.X - 1.0f, ct, colW + 2.0f, liveTop - ct), CombineModeReplace);
-                FillRound(g, RectF(col.X, colBot - trH, colW, trH), 13.0f, Color(40, 255, 255, 255));
-                g.Restore(st);
-            }
-            if (lv > 0.01f) {   // niveau en direct (même couleur que les cartes, en translucide), haut plat
-                GraphicsState st = g.Save();
-                g.SetClip(RectF(col.X - 1.0f, liveTop, colW + 2.0f, colBot - liveTop + 1.0f), CombineModeReplace);
-                FillRound(g, RectF(col.X, colBot - liveH - 14.0f, colW, liveH + 14.0f), 13.0f, Color(96, 255, 255, 255));
-                g.Restore(st);
-            }
+            if (trH > 0.0f) FillRound(g, RectF(col.X, colBot - trH, colW, trH), 13.0f, Color(40, 255, 255, 255));        // traînée (plus sombre)
+            if (liveH > 0.0f) FillRound(g, RectF(col.X, colBot - liveH, colW, liveH), 13.0f, Color(66, 255, 255, 255));   // niveau en direct
             {   // niveau en décibels (échelle de la barre : -60 dB = vide, 0 dB = pleine), à côté de la barre
                 wchar_t db[16];
                 float ly = col.Y + col.Height - 10.0f;
@@ -4877,7 +4875,7 @@ static bool DarkDialog(int mode, const wchar_t* head, const wchar_t* msg, const 
 // ---------------------------------------------------------------------------
 // Menu déroulant aux couleurs du logiciel (menu « propriétaire » dessiné à la main)
 // ---------------------------------------------------------------------------
-struct OwnerItem { std::wstring text; bool checked; bool disabled; };
+struct OwnerItem { std::wstring text; bool checked; bool disabled; Bitmap* icon = nullptr; int iconMode = 0; };   // iconMode : 0 aucune, 1 icône (ou haut-parleur à défaut), 2 place réservée seulement
 static std::vector<OwnerItem> g_ownItems;
 
 static HFONT MenuFont()
@@ -4994,7 +4992,20 @@ static void PopRender(PopCtx& c)
                     PointF pts[3] = { PointF(r.X + 11, my), PointF(r.X + 15, my + 4), PointF(r.X + 22, my - 5) };
                     g.DrawLines(&ck, pts, 3);
                 }
-                Txt(g, it.text.c_str(), 14, false, it.disabled ? cMuted : it.checked ? cYellow : cText, RectF(r.X + 32, r.Y, r.Width - 40, r.Height));
+                float tx = r.X + 32;
+                if (it.iconMode > 0) {   // logo de l'application à gauche du nom
+                    tx = r.X + 40;
+                    if (it.iconMode == 1) {
+                        const float is = 22.0f, ix = r.X + 10.0f, iy = r.Y + (r.Height - is) * 0.5f;
+                        if (it.icon) {
+                            GraphicsState st = g.Save();
+                            g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+                            g.DrawImage(it.icon, Rect((INT)ix, (INT)iy, (INT)is, (INT)is), 0, 0, (INT)it.icon->GetWidth(), (INT)it.icon->GetHeight(), UnitPixel);
+                            g.Restore(st);
+                        } else DrawSpeakerIcon(g, ix + is * 0.5f - 1.0f, iy + is * 0.5f, cMuted, false);
+                    }
+                }
+                Txt(g, it.text.c_str(), 14, false, it.disabled ? cMuted : it.checked ? cYellow : cText, RectF(tx, r.Y, r.Width - (tx - r.X) - 8, r.Height));
             }
         }
         BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
@@ -5070,7 +5081,7 @@ static int ShowDarkMenu(const std::vector<OwnerItem>& items, POINT pt, int perCo
     {
         Bitmap tmp(1, 1, PixelFormat32bppARGB);
         Graphics tg(&tmp);
-        for (const OwnerItem& it : items) tw = std::max(tw, TextW(tg, it.text.c_str(), 14, false));
+        for (const OwnerItem& it : items) tw = std::max(tw, TextW(tg, it.text.c_str(), 14, false) + (it.iconMode > 0 ? 8.0f : 0.0f));
     }
     c.colW = std::max(150.0f, tw + 32.0f + 24.0f);
     const float panelW = 2 * kPopPad + c.cols * c.colW + (c.cols - 1) * kPopColGap;
@@ -5250,8 +5261,13 @@ static void PickHiddenApps()
     std::vector<OwnerItem> items;
     if (keys.empty()) items.push_back({ TR(L"Aucune application masquée"), false, true });
     else {
-        items.push_back({ TR(L"Tout afficher"), false, false });
-        for (const std::wstring& k : keys) items.push_back({ MixKeyName(k), false, false });
+        { OwnerItem all{ TR(L"Tout afficher"), false, false }; all.iconMode = 2; items.push_back(all); }   // place réservée pour aligner les noms
+        for (const std::wstring& k : keys) {
+            OwnerItem oi{ MixKeyName(k), false, false };
+            oi.icon = MixIconForKey(k);   // logo de l'application (haut-parleur si elle n'en a pas)
+            oi.iconMode = 1;
+            items.push_back(oi);
+        }
     }
     const RECT hr = MixHiddenRect();
     POINT pt = { (LONG)(g_ox + kSideW * g_s + hr.left * g_s), (LONG)(g_oy + ((hr.bottom + kShiftY) * g_s) + 4) };
@@ -6452,11 +6468,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         break;
     case WM_MIXCHANGED:   // une application démarre / s'arrête, une sortie audio change : la liste est reconstruite (regroupe les rafales de notifications)
         g_mixPending = false;
-        if (g_mixOpen) SetTimer(h, 6, 150, nullptr);
+        if (g_mixTimerOn) SetTimer(h, 6, 150, nullptr);
         return 0;
     case WM_TIMER:
         if (w == 5) { MixReadState(g_dragMix); Redraw(); return 0; }   // niveaux sonores en direct
-        if (w == 6) { KillTimer(h, 6); if (g_mixOpen) { g_dragMix = -1; MixRefresh(); MixClampScroll(); Redraw(); } return 0; }
+        if (w == 6) { KillTimer(h, 6); if (g_mixTimerOn) { g_dragMix = -1; MixRefresh(); MixClampScroll(); Redraw(); } return 0; }
         if (w == 4) { if (SbWinFront()) Redraw(); return 0; }   // compte à rebours de l'enregistrement
         if (w == 3) { if (!SbAnyPlaying()) KillTimer(h, 3); if (SbWinFront()) Redraw(); return 0; }
         if (w == 2) { KillTimer(h, 2); g_eqNote.clear(); Redraw(); return 0; }   // le message du panneau s'efface
