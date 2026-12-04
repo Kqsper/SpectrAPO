@@ -1845,16 +1845,9 @@ static RECT kRcOrdBtn;                                    // bouton « Ordre d'a
 static bool  g_ordOpen = false;                           // panneau « Ordre d'application » déplié
 static int   g_ordFrom = -1, g_ordTo = -1;                // glisser-déposer : position d'origine / position visée (-1 = pas de glissement)
 static float g_ordY = 0.0f;                               // ordonnée (logique) de la souris pendant le glissement
-static const wchar_t* AppVersionW()          // version de ce programme (donnée par CMake : SPECTRAPO_VERSION)
+static const wchar_t* AppVersionW()          // version de ce programme (donnée par CMake : SPECTRAPO_VERSION), constante : sûre entre les threads
 {
-    static wchar_t v[32];
-    if (!v[0]) {
-        const char* s = SPECTRAPO_VERSION;
-        int i = 0;
-        for (; s[i] && i < 31; ++i) v[i] = (wchar_t)(unsigned char)s[i];
-        v[i] = 0;
-    }
-    return v;
+    return L"" SPECTRAPO_VERSION;
 }
 
 static RECT kRcLang;                                      // onglet de langue (en haut à droite, dans l'en-tête)
@@ -2771,6 +2764,36 @@ static bool DeletePresetValue(const wchar_t* name)
     return r == ERROR_SUCCESS;
 }
 
+// Nom du preset choisi : mémorisé (HKLM\SOFTWARE\SpectrAPO\EqPresetCur) pour le réafficher au lancement suivant.
+static void SavePresetCurName(const wchar_t* name)
+{
+    HKEY k = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &k, nullptr) != ERROR_SUCCESS) return;
+    if (name && name[0]) RegSetValueExW(k, L"EqPresetCur", 0, REG_SZ, (const BYTE*)name, (DWORD)((lstrlenW(name) + 1) * sizeof(wchar_t)));
+    else RegDeleteValueW(k, L"EqPresetCur");
+    RegCloseKey(k);
+}
+
+// Au lancement : si le preset mémorisé existe encore et que les gains actuels de l'égaliseur sont ceux de ce preset, on le remet comme preset courant
+// (sinon la carte affiche « Aucun preset » alors que ses réglages sont bien chargés).
+static void RestorePresetCur()
+{
+    g_presetCur.clear();
+    if (g_eqSlot < 0) return;
+    wchar_t name[64] = {};
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", 0, KEY_READ, &k) != ERROR_SUCCESS) return;
+    DWORD cb = sizeof(name) - sizeof(wchar_t), type = 0;
+    const bool ok = RegQueryValueExW(k, L"EqPresetCur", nullptr, &type, (BYTE*)name, &cb) == ERROR_SUCCESS && type == REG_SZ;
+    RegCloseKey(k);
+    if (!ok || !name[0]) return;
+    float gains[EQ_BANDS];
+    if (!LoadPresetGains(name, gains)) return;   // preset supprimé entre-temps
+    for (int b = 0; b < EQ_BANDS; ++b)
+        if (fabsf(BandGain(b) - gains[b]) > 0.06f) return;   // réglages modifiés depuis : ce n'est plus ce preset
+    g_presetCur = name;
+}
+
 // --- vue « paramètres » ---
 static void OpenDetail(int k)
 {
@@ -3461,10 +3484,17 @@ static void DrawHeader(Graphics& g)
         g.DrawLine(&pen, cx - 9.0f, cy, cx + 9.0f, cy);
         const std::wstring label = std::wstring(kSpectrLangNames[SpectrLangGet()]) + L"  \u25BE";
         Txt(g, label.c_str(), 15, true, tc, RectF(x + 52.0f, y + 8.0f, w - 54.0f, h - 4.0f));
-        // numéro de version, en petit sous la langue (en haut à droite)
-        wchar_t ver[48];
-        StringCchPrintfW(ver, ARRAYSIZE(ver), L"v%s", AppVersionW());
-        Txt(g, ver, 11, false, Color(210, 255, 255, 255), RectF(x, (REAL)kRcLang.bottom - 8.0f, w - 14.0f, 14.0f), StringAlignmentFar);
+        // numéro de version, en petit sous la langue (en haut à droite) : format dédié, sans retour à la ligne ni points de suspension
+        {
+            wchar_t ver[48];
+            StringCchPrintfW(ver, ARRAYSIZE(ver), L"v%s", AppVersionW());
+            StringFormat vf;
+            vf.SetAlignment(StringAlignmentFar); vf.SetLineAlignment(StringAlignmentCenter);
+            vf.SetTrimming(StringTrimmingNone); vf.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsNoClip);
+            const Font* vfont = CachedFont(11, false);
+            SolidBrush vb(Color(210, 255, 255, 255));
+            g.DrawString(ver, -1, vfont, RectF(x - 80.0f, (REAL)kRcLang.bottom - 8.0f, w + 80.0f - 14.0f, 14.0f), &vf, &vb);
+        }
     }
 }
 
@@ -4771,7 +4801,7 @@ static void SavePresetUi()
     }
     float gains[EQ_BANDS];
     for (int k = 0; k < EQ_BANDS; ++k) gains[k] = g_eqAnimOn ? g_eqAnimT[k] : BandGain(k);
-    if (SavePreset(name, gains)) { g_presetCur = name; SetEqNote(L"Preset « %s » enregistré.", name); }
+    if (SavePreset(name, gains)) { g_presetCur = name; SavePresetCurName(name); SetEqNote(L"Preset « %s » enregistré.", name); }
     else SetEqNote(L"Impossible d'enregistrer le preset (lance l'application en administrateur).");
     Redraw();
 }
@@ -4789,6 +4819,7 @@ static void PresetMenu()
     float gains[EQ_BANDS];
     if (!LoadPresetGains(list[idx].c_str(), gains)) { SetEqNote(L"Preset illisible."); return; }
     g_presetCur = list[idx];
+    SavePresetCurName(g_presetCur.c_str());
     StartEqAnim(gains);
     SetEqNote(L"Preset « %s » appliqué.", g_presetCur.c_str());
 }
@@ -4800,7 +4831,7 @@ static void DeletePresetUi()
     StringCchPrintfW(q, 160, TR(L"Supprimer le preset « %s » ?"), g_presetCur.c_str());
     if (!DarkDialog(1, TR(L"Supprimer le preset"), q, TR(L"Supprimer"), 2, nullptr)) return;
     std::wstring nm = g_presetCur;
-    if (DeletePresetValue(nm.c_str())) { g_presetCur.clear(); SetEqNote(L"Preset « %s » supprimé.", nm.c_str()); }
+    if (DeletePresetValue(nm.c_str())) { g_presetCur.clear(); SavePresetCurName(L""); SetEqNote(L"Preset « %s » supprimé.", nm.c_str()); }
     else SetEqNote(L"Impossible de supprimer le preset.");
     Redraw();
 }
@@ -5548,6 +5579,7 @@ static void OnCreate(HWND hwnd)
     if (!OpenEqSpectrum()) SpectrAPOLog(L"APP", L"Spectre de la voix : mémoire partagée indisponible (erreur %lu)", GetLastError());
     LoadVoice();
     LoadEqPrefs();
+    RestorePresetCur();
     SbInit();
     LoadHotkeys();
     for (int k = 0; k < SB_MAX_SOUNDS; ++k)   // un raccourci n'a de sens que pour une case occupée

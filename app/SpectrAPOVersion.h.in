@@ -1,4 +1,9 @@
 // Généré par CMake à partir de app/SpectrAPOVersion.h.in : ne pas modifier à la main.
 // La version vient de SPECTRAPO_VERSION (CMakeLists.txt, ou -DSPECTRAPO_RELEASE_VERSION=x.y.z : le workflow GitHub y met le numéro du tag).
-#pragma once
+#ifndef SPECTRAPO_VERSION_H   // garde d'inclusion classique : ce fichier est aussi lu par le compilateur de ressources (app.rc)
+#define SPECTRAPO_VERSION_H
 #define SPECTRAPO_VERSION "@SPECTRAPO_VERSION@"
+// Même version pour les propriétés du fichier .exe (app.rc, onglet Détails) : 1.0.3 -> 1,0,3,0
+#define SPECTRAPO_VER_NUM  @SPECTRAPO_V1@,@SPECTRAPO_V2@,@SPECTRAPO_V3@,@SPECTRAPO_V4@
+#define SPECTRAPO_VER_STR  "@SPECTRAPO_V1@.@SPECTRAPO_V2@.@SPECTRAPO_V3@.@SPECTRAPO_V4@"
+#endif
