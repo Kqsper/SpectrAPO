@@ -270,6 +270,13 @@ static const SpectrTrRow kAppTr[] = {
     { L"du son 9", L"sound 9", L"del sonido 9", L"Sound 9" },
     { L"Raccourci du son 10", L"Sound 10 shortcut", L"Atajo del sonido 10", L"Hotkey für Sound 10" },
     { L"du son 10", L"sound 10", L"del sonido 10", L"Sound 10" },
+    { L"Mixeur", L"Mixer", L"Mezclador", L"Mixer" },
+    { L"Sortie audio", L"Audio output", L"Salida de audio", L"Audioausgabe" },
+    { L"Par défaut de Windows", L"Windows default", L"Predeterminada de Windows", L"Windows-Standard" },
+    { L"Sortie par défaut de Windows", L"Windows default output", L"Salida predeterminada de Windows", L"Windows-Standardausgabe" },
+    { L"Sons système", L"System sounds", L"Sonidos del sistema", L"Systemklänge" },
+    { L"Aucune application n'utilise le son pour le moment.", L"No application is using sound right now.", L"Ninguna aplicación está usando sonido ahora mismo.", L"Derzeit gibt keine Anwendung Ton wieder." },
+    { L"Aucune sortie audio détectée", L"No audio output found", L"No se ha detectado ninguna salida de audio", L"Keine Audioausgabe gefunden" },
 };
 
 static const wchar_t* TR(const wchar_t* fr) { return SpectrTr(kAppTr, sizeof(kAppTr) / sizeof(kAppTr[0]), fr); }

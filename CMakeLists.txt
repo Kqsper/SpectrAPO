@@ -101,7 +101,7 @@ configure_file(app/SpectrAPOVersion.h.in ${CMAKE_BINARY_DIR}/generated/SpectrAPO
 add_executable(SpectrAPOApp WIN32 app/main.cpp app/app.rc)
 target_include_directories(SpectrAPOApp PRIVATE ${CMAKE_BINARY_DIR}/generated)
 set_target_properties(SpectrAPOApp PROPERTIES OUTPUT_NAME "SpectrAPO")
-target_link_libraries(SpectrAPOApp PRIVATE ole32 oleaut32 uuid advapi32 comctl32 comdlg32 shlwapi user32 gdi32 gdiplus mfplat mfreadwrite mfuuid propsys winhttp)   # mf* : décodage des .mp3 de la soundboard
+target_link_libraries(SpectrAPOApp PRIVATE ole32 oleaut32 uuid advapi32 comctl32 comdlg32 shlwapi user32 gdi32 gdiplus mfplat mfreadwrite mfuuid propsys winhttp version)   # mf* : décodage des .mp3 de la soundboard ; version : nom des applications du mixeur
 target_link_options(SpectrAPOApp PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
 
 # Compiler l'application compile aussi l'APO et les plugins : les 13 fichiers sont toujours produits ensemble dans bin/
