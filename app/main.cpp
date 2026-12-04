@@ -94,7 +94,7 @@ static bool g_installed = false;
 static bool g_listen = false;      // « Écouter ce périphérique » (Windows) activé sur le micro choisi
 // Raccourcis globaux : un par plugin intégré qu'on peut activer / désactiver (id RegisterHotKey = indice + 1)
 enum { HK_GAIN = 0, HK_REV, HK_DEL, HK_PITL, HK_PITH, HK_MEG, HK_VIB, HK_SND0, HK_COUNT = HK_SND0 + SB_MAX_SOUNDS };   // + un raccourci par son de la soundboard
-struct Hotkey { UINT mods, vk; bool reg; bool hook; };   // hook : touche « de saisie » (sans Ctrl / Alt / Win) gérée par le hook clavier, pas par RegisterHotKey           // vk = 0 : aucun raccourci
+struct Hotkey { UINT mods, vk; bool reg, bare, susp; };   // bare : touche « de saisie » (sans Ctrl / Alt / Win) ; susp : désenregistrée temporairement pendant une saisie de texte           // vk = 0 : aucun raccourci
 static Hotkey g_hk[HK_COUNT] = {};
 static const wchar_t* const kHkRegName[HK_COUNT] = { L"GainHotkey", L"ReverbHotkey", L"DelayHotkey", L"PitchLowHotkey", L"PitchHighHotkey", L"MegaphoneHotkey", L"VibratoHotkey",
     L"Sound0Hotkey", L"Sound1Hotkey", L"Sound2Hotkey", L"Sound3Hotkey", L"Sound4Hotkey", L"Sound5Hotkey", L"Sound6Hotkey", L"Sound7Hotkey", L"Sound8Hotkey", L"Sound9Hotkey" };   // HKLM\\SOFTWARE\\SpectrAPO
@@ -4936,24 +4936,15 @@ static void LoadHotkeys()
 
 // --- Raccourcis « touche seule » (P) ou Maj + touche -------------------------------------------------------------------------------
 // RegisterHotKey avale la touche pour tous les programmes : impossible d'écrire un « p » ailleurs. Pour ces raccourcis (sans Ctrl / Alt / Win)
-// on utilise donc un hook clavier bas niveau qui laisse passer la touche quand un champ de texte a le focus (et ne déclenche alors rien).
-// Les raccourcis avec Ctrl / Alt / Win restent sur RegisterHotKey (ils ne produisent pas de caractère).
-static HHOOK g_kbHook = nullptr;
-static bool  g_hkHeld[HK_COUNT] = {};                  // touche du raccourci actuellement enfoncée (évite la répétition automatique)
-static std::atomic<bool> g_uiaTyping(false);           // le focus (UI Automation) est sur un champ de texte modifiable
-static std::atomic<bool> g_uiaStop(false);
+// on les désenregistre donc tant qu'un champ de texte a le focus (détecté par UI Automation), puis on les réenregistre : pendant la saisie la
+// lettre s'écrit normalement et le raccourci ne se déclenche pas. Aucun hook clavier : seulement RegisterHotKey.
+// Les raccourcis avec Ctrl / Alt / Win ne sont jamais suspendus (ils ne produisent pas de caractère).
+#define WM_TYPINGFOCUS (WM_APP + 43)   // wParam : 1 = un champ de texte modifiable a le focus
+static bool g_typingNow = false;       // thread principal uniquement
 
-static bool HkUsesHook(UINT mods) { return (mods & (MOD_CONTROL | MOD_ALT | MOD_WIN)) == 0; }
+static bool HkBare(UINT mods) { return (mods & (MOD_CONTROL | MOD_ALT | MOD_WIN)) == 0; }
 
-static bool TypingFocus()   // vrai si une zone de saisie a le focus (n'importe quel programme)
-{
-    if (g_uiaTyping.load()) return true;
-    GUITHREADINFO gi = { sizeof(gi) };
-    if (GetGUIThreadInfo(0, &gi) && gi.hwndCaret) return true;   // champ de saisie classique (Edit, RichEdit, ...) : un curseur de texte existe
-    return false;
-}
-
-// Suivi du focus par UI Automation (navigateurs, Discord, applications modernes) : un événement met g_uiaTyping à jour, rien n'est interrogé dans le hook.
+// Suivi du focus par UI Automation (navigateurs, Discord, applications modernes, champs Windows classiques)
 class UiaFocusHandler : public IUIAutomationFocusChangedEventHandler {
     LONG m_ref = 1;
 public:
@@ -4971,15 +4962,16 @@ public:
             IUIAutomationValuePattern* vp = nullptr;
             if (SUCCEEDED(el->GetCurrentPatternAs(UIA_ValuePatternId, __uuidof(IUIAutomationValuePattern), (void**)&vp)) && vp) {
                 BOOL ro = FALSE;
-                if (SUCCEEDED(vp->get_CurrentIsReadOnly(&ro)) && ro) typing = false;   // champ en lecture seule : on peut déclencher le raccourci
+                if (SUCCEEDED(vp->get_CurrentIsReadOnly(&ro)) && ro) typing = false;   // champ en lecture seule : le raccourci reste actif
                 vp->Release();
             }
         }
-        g_uiaTyping.store(typing);
+        if (g_hwnd) PostMessageW(g_hwnd, WM_TYPINGFOCUS, typing ? 1 : 0, 0);
         return S_OK;
     }
 };
 
+static std::atomic<bool> g_uiaStop(false);
 static void UiaFocusThread()
 {
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
@@ -4996,54 +4988,39 @@ static void UiaFocusThread()
     CoUninitialize();
 }
 
-static LRESULT CALLBACK KbHookProc(int code, WPARAM w, LPARAM l)
+static void EnsureUia()
 {
-    if (code == HC_ACTION && l) {
-        const KBDLLHOOKSTRUCT* kb = (const KBDLLHOOKSTRUCT*)l;
-        if (!(kb->flags & LLKHF_INJECTED)) {
-            const bool down = (w == WM_KEYDOWN || w == WM_SYSKEYDOWN), up = (w == WM_KEYUP || w == WM_SYSKEYUP);
-            if (down || up) {
-                for (int k = 0; k < HK_COUNT; ++k) {
-                    if (!g_hk[k].reg || !g_hk[k].hook || g_hk[k].vk != kb->vkCode) continue;
-                    if (up) {
-                        if (g_hkHeld[k]) { g_hkHeld[k] = false; return 1; }   // on avale aussi le relâchement d'une touche dont on a avalé l'appui
-                        continue;
-                    }
-                    if (g_hkHeld[k]) return 1;                               // répétition automatique : ignorée
-                    if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000) || (GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000)) continue;
-                    const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-                    if (shift != ((g_hk[k].mods & MOD_SHIFT) != 0)) continue;
-                    if (TypingFocus()) continue;                             // saisie de texte : la lettre s'écrit normalement, aucun raccourci
-                    g_hkHeld[k] = true;
-                    if (g_hwnd) PostMessageW(g_hwnd, WM_HOTKEY, (WPARAM)(k + 1), 0);
-                    return 1;                                                // touche avalée (comme RegisterHotKey)
-                }
-            }
-        }
+    static bool started = false;
+    if (!started) { started = true; try { std::thread(UiaFocusThread).detach(); } catch (...) {} }
+}
+
+static bool HkRegister(int k)   // enregistre g_hk[k] ; une touche seule est mise en attente si un champ de texte a le focus
+{
+    g_hk[k].bare = HkBare(g_hk[k].mods);
+    g_hk[k].susp = false;
+    if (g_hk[k].bare) {
+        EnsureUia();
+        if (g_typingNow) { g_hk[k].susp = true; g_hk[k].reg = true; return true; }
     }
-    return CallNextHookEx(nullptr, code, w, l);
-}
-
-static void EnsureKbHook()
-{
-    if (!g_kbHook) g_kbHook = SetWindowsHookExW(WH_KEYBOARD_LL, KbHookProc, GetModuleHandleW(nullptr), 0);
-    static bool uia = false;
-    if (!uia) { uia = true; try { std::thread(UiaFocusThread).detach(); } catch (...) {} }
-}
-
-static bool HkRegister(int k)   // enregistre g_hk[k] (RegisterHotKey, ou hook clavier pour une touche de saisie)
-{
-    g_hk[k].hook = HkUsesHook(g_hk[k].mods);
-    g_hkHeld[k] = false;
-    if (g_hk[k].hook) { EnsureKbHook(); g_hk[k].reg = g_kbHook != nullptr; }
-    else g_hk[k].reg = RegisterHotKey(g_hwnd, k + 1, g_hk[k].mods | MOD_NOREPEAT, g_hk[k].vk) != 0;
+    g_hk[k].reg = RegisterHotKey(g_hwnd, k + 1, g_hk[k].mods | MOD_NOREPEAT, g_hk[k].vk) != 0;
     return g_hk[k].reg;
 }
 
 static void HkUnregister(int k)
 {
-    if (g_hk[k].reg && !g_hk[k].hook) UnregisterHotKey(g_hwnd, k + 1);
-    g_hk[k].reg = false; g_hk[k].hook = false; g_hkHeld[k] = false;
+    if (g_hk[k].reg && !g_hk[k].susp) UnregisterHotKey(g_hwnd, k + 1);
+    g_hk[k].reg = false; g_hk[k].bare = false; g_hk[k].susp = false;
+}
+
+static void HkTypingChanged(bool typing)   // appelé par le thread principal quand le focus entre ou sort d'un champ de texte
+{
+    g_typingNow = typing;
+    for (int k = 0; k < HK_COUNT; ++k) {
+        Hotkey& h = g_hk[k];
+        if (!h.reg || !h.bare) continue;
+        if (typing && !h.susp) { UnregisterHotKey(g_hwnd, k + 1); h.susp = true; }
+        else if (!typing && h.susp) { h.susp = false; h.reg = RegisterHotKey(g_hwnd, k + 1, h.mods | MOD_NOREPEAT, h.vk) != 0; }
+    }
 }
 
 static bool RegisterHotkeyIdx(int k)
@@ -5962,6 +5939,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (AutoUpdateEnabled()) StartUpdateCheck(h, false);   // « Mise à jour automatique » cochée : vérification au démarrage
         return 0;   // le minuteur (20 images/s) ne démarre que quand le panneau de l'égaliseur est ouvert
     case WM_SBREC: SbRecordDone(); return 0;
+    case WM_TYPINGFOCUS: HkTypingChanged(w != 0); return 0;
     case WM_UPDATERESULT: UpdateDone(h, w != 0, (int)l); return 0;
     case WM_ACTIVATE:   // la fenêtre revient au premier plan : on reprend le suivi du logo Play / Pause si un son joue encore
         if (LOWORD(w) != WA_INACTIVE && SbAnyPlaying()) { SetTimer(h, 3, 100, nullptr); Redraw(); }
@@ -6170,7 +6148,6 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         KeepAliveStop();
         SaveVoice();
         for (int k = 0; k < HK_COUNT; ++k) UnregisterHotKey(h, k + 1);
-        if (g_kbHook) { UnhookWindowsHookEx(g_kbHook); g_kbHook = nullptr; }
         g_uiaStop = true;
         SbShutdown();
         TrayRemove(h);
