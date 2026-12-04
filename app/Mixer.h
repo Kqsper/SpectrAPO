@@ -390,7 +390,7 @@ static void MixRefresh()
         bool sys = false;
         std::wstring dbgIds;
         if (c2) {
-            c2->GetProcessId(&pid);
+            const HRESULT hrPid = c2->GetProcessId(&pid);   // AUDCLNT_S_NO_SINGLE_PROCESS : la session regroupe plusieurs processus
             sys = c2->IsSystemSoundsSession() == S_OK;
             if (g_mixDebug) {
                 LPWSTR sid = nullptr, iid = nullptr;
@@ -400,7 +400,7 @@ static void MixRefresh()
                 c2->GetSessionInstanceIdentifier(&iid);
                 wchar_t gb[48];
                 StringCchPrintfW(gb, 48, L"{%08lX-%04X-%04X}", (unsigned long)gp.Data1, (unsigned)gp.Data2, (unsigned)gp.Data3);
-                dbgIds = std::wstring(L"single=") + (c2->IsSingleProcess() == S_OK ? L"1" : L"0") + L" group=" + gb + L" id=" + (sid ? sid : L"?") + L" inst=" + (iid ? iid : L"?");
+                dbgIds = std::wstring(L"single=") + (hrPid == AUDCLNT_S_NO_SINGLE_PROCESS ? L"0" : L"1") + L" group=" + gb + L" id=" + (sid ? sid : L"?") + L" inst=" + (iid ? iid : L"?");
                 if (sid) CoTaskMemFree(sid);
                 if (iid) CoTaskMemFree(iid);
             }
