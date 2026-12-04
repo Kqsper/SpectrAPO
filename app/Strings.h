@@ -114,6 +114,7 @@ static const SpectrTrRow kAppTr[] = {
       L"Hör deine Stimme live mit den Plugins (Kopfhörer empfohlen, um Echo zu vermeiden)." },
     { L"TRAITEMENT DE LA VOIX", L"VOICE PROCESSING", L"PROCESAMIENTO DE VOZ", L"STIMMBEARBEITUNG" },
     { L"EFFETS", L"EFFECTS", L"EFECTOS", L"EFFEKTE" },
+    { L"Effets", L"Effects", L"Efectos", L"Effekte" },
     { L"PLUGINS AJOUTÉS (.dll)", L"ADDED PLUGINS (.dll)", L"PLUGINS AÑADIDOS (.dll)", L"HINZUGEFÜGTE PLUGINS (.dll)" },
     { L"Aucun plugin ajouté.", L"No plugin added.", L"Ningún plugin añadido.", L"Kein Plugin hinzugefügt." },
     { L"actif", L"active", L"activo", L"aktiv" },

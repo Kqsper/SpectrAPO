@@ -278,9 +278,10 @@ static void MixReadState(int keepVol)
         bool allMuted = !a.sess.empty();
         for (MixSess& s : a.sess) {
             float p = 0.0f;
-            if (s.meter && SUCCEEDED(s.meter->GetPeakValue(&p)) && p > peak) peak = p;
             float v = 0.0f;
             if (s.vol && SUCCEEDED(s.vol->GetMasterVolume(&v)) && v > vmax) vmax = v;
+            // le niveau de la session est mesuré AVANT le volume de la session : on applique le volume pour que la barre baisse avec le curseur
+            if (s.meter && SUCCEEDED(s.meter->GetPeakValue(&p))) { p *= (s.vol ? v : 1.0f); if (p > peak) peak = p; }
             BOOL m = FALSE;
             if (!(s.vol && SUCCEEDED(s.vol->GetMute(&m)) && m)) allMuted = false;
         }
