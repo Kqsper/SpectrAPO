@@ -3464,7 +3464,7 @@ static void DrawHeader(Graphics& g)
         // numéro de version, en petit sous la langue (en haut à droite)
         wchar_t ver[48];
         StringCchPrintfW(ver, ARRAYSIZE(ver), L"v%s", AppVersionW());
-        Txt(g, ver, 11, false, Color(210, 255, 255, 255), RectF(x, (REAL)kRcLang.bottom - 18.0f, w - 14.0f, 14.0f), StringAlignmentFar);
+        Txt(g, ver, 11, false, Color(210, 255, 255, 255), RectF(x, (REAL)kRcLang.bottom - 8.0f, w - 14.0f, 14.0f), StringAlignmentFar);
     }
 }
 
@@ -4957,13 +4957,20 @@ public:
     STDMETHODIMP HandleFocusChangedEvent(IUIAutomationElement* el) override {
         bool typing = false;
         CONTROLTYPEID t = 0;
-        if (el && SUCCEEDED(el->get_CurrentControlType(&t)) && t == UIA_EditControlTypeId) {
-            typing = true;
-            IUIAutomationValuePattern* vp = nullptr;
-            if (SUCCEEDED(el->GetCurrentPatternAs(UIA_ValuePatternId, __uuidof(IUIAutomationValuePattern), (void**)&vp)) && vp) {
-                BOOL ro = FALSE;
-                if (SUCCEEDED(vp->get_CurrentIsReadOnly(&ro)) && ro) typing = false;   // champ en lecture seule : le raccourci reste actif
-                vp->Release();
+        if (el && SUCCEEDED(el->get_CurrentControlType(&t))) {
+            // champ de texte (Edit), zone de saisie avec liste (ComboBox : barre d'adresse des navigateurs), ou tout élément modifiable (TextEdit)
+            typing = (t == UIA_EditControlTypeId || t == UIA_ComboBoxControlTypeId);
+            if (!typing) {
+                IUnknown* te = nullptr;
+                if (SUCCEEDED(el->GetCurrentPattern(UIA_TextEditPatternId, &te)) && te) { typing = true; te->Release(); }
+            }
+            if (typing && (t == UIA_EditControlTypeId || t == UIA_ComboBoxControlTypeId)) {
+                IUIAutomationValuePattern* vp = nullptr;
+                if (SUCCEEDED(el->GetCurrentPatternAs(UIA_ValuePatternId, __uuidof(IUIAutomationValuePattern), (void**)&vp)) && vp) {
+                    BOOL ro = FALSE;
+                    if (SUCCEEDED(vp->get_CurrentIsReadOnly(&ro)) && ro) typing = false;   // lecture seule (liste déroulante simple) : le raccourci reste actif
+                    vp->Release();
+                }
             }
         }
         if (g_hwnd) PostMessageW(g_hwnd, WM_TYPINGFOCUS, typing ? 1 : 0, 0);
