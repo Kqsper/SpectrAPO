@@ -2406,7 +2406,7 @@ static const wchar_t* SlotName(int s)
 static bool g_mixOpen = false;                 // onglet « Mixeur » affiché
 static int  g_mixScroll = 0;                   // première application affichée (défilement à la molette)
 static int  g_dragMix = -1;                    // curseur de volume en cours de glissement (index d'application)
-static bool g_mixTimerOn = false;              // minuteur 5 : relit les niveaux sonores 20 fois par seconde
+static bool g_mixTimerOn = false;              // minuteur 5 : relit les niveaux sonores 30 fois par seconde
 static const int B_MIX = 9000;                 // B_MIX + 4 * application + partie : 0 muet, 1 curseur de volume
 static const int kMixTop = 66, kMixCardW = 126, kMixPitch = 140, kMixVis = 8, kMixCardH = 600;   // cartes : haut, largeur, pas, nombre visible (au-delà : défilement), hauteur
 
@@ -2476,7 +2476,7 @@ static void UpdateMixTimer()
 {
     const bool need = g_mixOpen && g_detail < 0 && g_hwnd && IsWindowVisible(g_hwnd) && !IsIconic(g_hwnd);
     if (g_hwnd && need != g_mixTimerOn) {
-        if (need) SetTimer(g_hwnd, 5, 50, nullptr); else KillTimer(g_hwnd, 5);
+        if (need) SetTimer(g_hwnd, 5, 33, nullptr); else KillTimer(g_hwnd, 5);
         g_mixTimerOn = need;
     }
 }
@@ -2499,7 +2499,7 @@ static int HitTest(int px, int py)
     // bouton « Micro » : toujours visible ; son panneau (micro, actualiser, installer, désinstaller, s'écouter) n'existe que déplié
     if (g_detail < 0 && g_tab == TAB_MIC && PtIn(kRcMicBtn, x, y)) return B_MICBTN;
     if (g_detail < 0 && g_tab == TAB_MIX) return MixHit(x, y);   // onglet « Mixeur » : sortie audio, une carte par application
-    if (g_detail < 0 && g_tab == TAB_MIC && g_ordOpen) {   // panneau « Ordre d'application »
+    if (g_detail < 0 && (g_tab == TAB_MIC || g_tab == TAB_FX) && g_ordOpen) {   // panneau « Ordre d'application » (onglets Micro et Effets)
         if (PtIn(kRcOrdBtn, x, y)) return B_ORDBTN;
         RECT pr; float lt, p; OrdGeom(&pr, &lt, &p);
         if (PtIn(OrdRstRect(pr), x, y)) return B_ORDRST;
@@ -2519,7 +2519,7 @@ static int HitTest(int px, int py)
             const bool fxCard = (k == 2 || k == 3 || k == 4 || k == 9 || k == 10);
             if (fxCard == fxTab && PtIn(kRcCard[k], x, y)) return kCardId[k];
         }
-        if (fxTab) return 0;
+        if (fxTab) return PtIn(kRcOrdBtn, x, y) ? B_ORDBTN : 0;   // onglet « Effets » : bouton « Ordre d'application » comme dans « Micro »
         static const int kOvIds[] = { B_ORDBTN, B_ADD, B_OPEN, B_TOGGLE, B_REMOVE };
         for (int id : kOvIds) if (PtIn(*BtnRect(id), x, y)) return id;
         if (PtIn(kRcList, x, y)) {
@@ -4298,28 +4298,24 @@ static void DrawMixPage(Graphics& g)
             const RectF col(cx - colW * 0.5f, ty0 - 8.0f, colW, ty1 - ty0 + 16.0f);
             FillRound(g, col, 13.0f, Color(20, 255, 255, 255));
             const float lv = std::max(0.0f, std::min(1.0f, a.level));
-            {   // traînée : ancien niveau plus haut que le niveau en direct, dessinée plus sombre, uniquement au-dessus de la barre en direct
-                const float tl = std::max(0.0f, std::min(1.0f, a.trail));
-                const float liveH = lv > 0.01f ? std::max(14.0f, col.Height * lv) : 0.0f;
-                const float trH = tl > 0.01f ? std::max(14.0f, col.Height * tl) : 0.0f;
-                if (trH > liveH + 1.0f) {
-                    GraphicsState st = g.Save();
-                    g.SetClip(RectF(col.X - 1.0f, col.Y + col.Height - trH, colW + 2.0f, trH - liveH + 1.0f), CombineModeReplace);
-                    FillRound(g, RectF(col.X, col.Y + col.Height - trH, colW, trH), 13.0f, Color(40, 255, 255, 255));   // plus sombre que le niveau en direct (alpha 96)
-                    g.Restore(st);
-                }
+            // hauteurs (en pixels) du niveau en direct et de la traînée ; le haut du niveau en direct est plat et aligné sur un pixel entier :
+            // la traînée s'arrête pile dessus, sans coin arrondi ni chevauchement (aucune démarcation visible)
+            const float colBot = col.Y + col.Height;
+            const float liveH = lv > 0.01f ? std::max(14.0f, col.Height * lv) : 0.0f;
+            const float trH = std::max(0.0f, std::min(1.0f, a.trail)) > 0.01f ? std::max(14.0f, col.Height * std::min(1.0f, a.trail)) : 0.0f;
+            const float liveTop = floorf(colBot - liveH);
+            if (trH > liveH + 1.0f) {   // traînée : ancien niveau plus haut que le niveau en direct, plus sombre (alpha 40 contre 96)
+                GraphicsState st = g.Save();
+                const float ct = colBot - trH - 1.0f;
+                g.SetClip(RectF(col.X - 1.0f, ct, colW + 2.0f, liveTop - ct), CombineModeReplace);
+                FillRound(g, RectF(col.X, colBot - trH, colW, trH), 13.0f, Color(40, 255, 255, 255));
+                g.Restore(st);
             }
-            if (lv > 0.01f) {
-                const float fh = std::max(14.0f, col.Height * lv);
-                auto seg = [&](float f0, float f1, Color cc) {
-                    f1 = std::min(f1, lv);
-                    if (f1 <= f0) return;
-                    GraphicsState st = g.Save();
-                    g.SetClip(RectF(col.X - 1.0f, col.Y + col.Height * (1.0f - f1), colW + 2.0f, col.Height * (f1 - f0) + 1.0f), CombineModeReplace);
-                    FillRound(g, RectF(col.X, col.Y + col.Height - fh, colW, fh), 13.0f, cc);
-                    g.Restore(st);
-                };
-                seg(0.0f, 1.0f, Color(96, 255, 255, 255));   // même couleur que les cartes, en translucide
+            if (lv > 0.01f) {   // niveau en direct (même couleur que les cartes, en translucide), haut plat
+                GraphicsState st = g.Save();
+                g.SetClip(RectF(col.X - 1.0f, liveTop, colW + 2.0f, colBot - liveTop + 1.0f), CombineModeReplace);
+                FillRound(g, RectF(col.X, colBot - liveH - 14.0f, colW, liveH + 14.0f), 13.0f, Color(96, 255, 255, 255));
+                g.Restore(st);
             }
             {   // niveau en décibels (échelle de la barre : -60 dB = vide, 0 dB = pleine), à côté de la barre
                 wchar_t db[16];
@@ -4383,7 +4379,7 @@ static void DrawMixPage(Graphics& g)
 
 static void DrawOrdPanel(Graphics& g)
 {
-    if (g_detail >= 0 || g_tab != TAB_MIC || !g_ordOpen || !g_sh) return;
+    if (g_detail >= 0 || (g_tab != TAB_MIC && g_tab != TAB_FX) || !g_ordOpen || !g_sh) return;
     RECT pr; float lt, p; OrdGeom(&pr, &lt, &p);
     const int n = OrdN();
     FillRound(g, RF(pr), 16, Color(255, 66, 54, 124));
@@ -4578,6 +4574,7 @@ static void PaintAll(Graphics& g)
     else if (g_tab == TAB_SB) DrawSoundboard(g);
     else if (g_tab == TAB_FX) {
         Txt(g, TR(L"EFFETS"), 11, true, cMuted, RectF((REAL)kRcCard[4].left, (REAL)kRcCard[4].top - 20, 300, 16));
+        DrawBtn(g, B_ORDBTN, TR(L"Ordre d'application"), 0);
         for (int k : kFxCards) DrawCard(g, k);
     } else {
         // Plugins intégrés (traitement de la voix)
@@ -5238,6 +5235,7 @@ static std::wstring MixKeyName(const std::wstring& k)
     if (k == L"*system*") return TR(L"Sons système");
     if (k == L"*master*") return TR(L"Volume Windows");
     for (const MixApp& a : g_mixApps) if (a.key == k && !a.name.empty()) return a.name;
+    { auto hn = g_mixHiddenNames.find(k); if (hn != g_mixHiddenNames.end()) return hn->second; }
     std::wstring f = k;
     const size_t p = f.find_last_of(L"\\/");
     if (p != std::wstring::npos) f = f.substr(p + 1);

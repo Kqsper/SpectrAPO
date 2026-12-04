@@ -23,7 +23,7 @@ BEGIN
         BLOCK "040C04B0"   // français, Unicode
         BEGIN
             VALUE "CompanyName",      SPECTRAPO_COMPANY
-            VALUE "FileDescription",  "SpectrAPO - traitement du micro en temps réel"
+            VALUE "FileDescription",  "SpectrAPO"
             VALUE "FileVersion",      SPECTRAPO_VER_STR
             VALUE "InternalName",     "SpectrAPO"
             VALUE "LegalCopyright",   "Copyright (C) " SPECTRAPO_YEAR " " SPECTRAPO_COMPANY

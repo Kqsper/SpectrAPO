@@ -322,12 +322,12 @@ static void MixReadState(int keepVol)
         // échelle en dB : -60 dB = barre vide, 0 dB = barre pleine ; la barre monte tout de suite et retombe doucement
         float target = 0.0f;
         if (peak > 0.00001f && !a.muted) target = std::max(0.0f, std::min(1.0f, 1.0f + 20.0f * log10f(peak) / 60.0f));
-        a.level = target > a.level ? target : a.level * 0.60f + target * 0.40f;   // retombée assez rapide : la traînée montre la baisse
+        a.level = target > a.level ? target : a.level * 0.72f + target * 0.28f;   // retombée assez rapide : la traînée montre la baisse
         if (a.level < 0.005f) a.level = 0.0f;
-        // traînée : suit le niveau quand il monte ; quand il baisse, elle reste ~0,4 s (8 images de 50 ms) puis retombe doucement jusqu'au niveau en direct
+        // traînée : suit le niveau quand il monte ; quand il baisse, elle reste ~0,6 s (18 images de 33 ms) puis retombe doucement jusqu'au niveau en direct
         if (a.level >= a.trail) { a.trail = a.level; a.trailHold = 0; }
-        else if (a.trailHold < 8) ++a.trailHold;
-        else a.trail = std::max(a.level, a.trail - 0.015f);
+        else if (a.trailHold < 18) ++a.trailHold;
+        else a.trail = std::max(a.level, a.trail - 0.010f);
     }
 }
 
@@ -347,8 +347,10 @@ static void MixRefresh()
     IMMDevice* dev = MixOpenDevice();
     if (!dev) return;
     g_mixDevName = MixDevName(dev);
-    dev->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, (void**)&g_mixEpv);        // volume général (carte « Volume Windows »)
-    dev->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, (void**)&g_mixEpm);
+    if (!g_mixHidden.count(L"*master*")) {   // carte « Volume Windows » masquée : on n'ouvre ni le volume ni le compteur de la sortie
+        dev->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, (void**)&g_mixEpv);        // volume général (carte « Volume Windows »)
+        dev->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, (void**)&g_mixEpm);
+    }
     IAudioSessionManager2* mgr = nullptr;
     const HRESULT hr = dev->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, (void**)&mgr);
     dev->Release();
@@ -382,7 +384,7 @@ static void MixRefresh()
         } else if (MixProcPath(pid, path)) {
             key = path;
             CharLowerBuffW(&key[0], (DWORD)key.size());
-            name = MixAppName(path);
+            if (!g_mixHidden.count(key)) name = MixAppName(path);   // application masquée : ni nom, ni icône, ni suivi
         } else {   // processus inaccessible : on garde un groupe par processus, avec le nom donné par la session
             wchar_t kb[32];
             StringCchPrintfW(kb, 32, L"pid:%lu", (unsigned long)pid);
@@ -391,6 +393,8 @@ static void MixRefresh()
             if (SUCCEEDED(c->GetDisplayName(&dn)) && dn) { name = MixTrim(dn); CoTaskMemFree(dn); }
             if (name.empty() || name[0] == L'@') name = key;
         }
+
+        if (g_mixHidden.count(key)) { c->Release(); continue; }   // application masquée : aucune session suivie (pas de compteur, pas de notification, pas de lecture périodique)
 
         MixSess ms;
         ms.ctrl = c;   // la référence obtenue par GetSession est gardée jusqu'à MixClear
@@ -455,9 +459,19 @@ static void MixToggleMute(int i)
 }
 
 // Applications masquées (carte cachée par le « ^ » ; le bouton « Applications masquées » les réaffiche)
-static void MixHideApp(int i) { if (i < 0 || i >= (int)g_mixApps.size()) return; g_mixHidden.insert(g_mixApps[i].key); MixSavePrefs(); }
-static void MixUnhideKey(const std::wstring& k) { g_mixHidden.erase(k); MixSavePrefs(); }
-static void MixUnhideAll() { g_mixHidden.clear(); MixSavePrefs(); }
+// Masquer = ne plus rien suivre pour cette application : la liste est reconstruite, ses sessions sont libérées (plus aucune ressource utilisée).
+// Réafficher = la liste est reconstruite et l'application est de nouveau suivie.
+static std::map<std::wstring, std::wstring> g_mixHiddenNames;   // noms des applications masquées (pour le bouton « Applications masquées »)
+static void MixHideApp(int i)
+{
+    if (i < 0 || i >= (int)g_mixApps.size()) return;
+    g_mixHidden.insert(g_mixApps[i].key);
+    if (!g_mixApps[i].name.empty()) g_mixHiddenNames[g_mixApps[i].key] = g_mixApps[i].name;
+    MixSavePrefs();
+    MixRefresh();
+}
+static void MixUnhideKey(const std::wstring& k) { g_mixHidden.erase(k); MixSavePrefs(); MixRefresh(); }
+static void MixUnhideAll() { g_mixHidden.clear(); MixSavePrefs(); MixRefresh(); }
 static std::vector<int> MixVisible()   // indices (dans g_mixApps) des cartes affichées
 {
     std::vector<int> v;
