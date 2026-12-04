@@ -2163,7 +2163,7 @@ static void Layout(float lw, float lh)
     //   « Effets » : une colonne à droite (la fenêtre s'agrandit vers la droite) : Pitch, Delay, Reverb
     const int kTop = 78 + (g_detail < 0 ? kMixShift : 0);   // vue d'ensemble : les cartes sont sous les boutons « Micro » et « Mixeur »
     const int kGap = 16, kHv = 118, kHp = 118;   // kHp : la carte du Pitch a 3 boutons, elle est plus haute
-    const int cAl = 24, cAr = 384, cBl = 396, cBr = 756, cCl = 792, cCr = 1152;
+    const int cAl = 24, cAr = 384, cBl = 408, cBr = 768, cCl = 792, cCr = 1152;   // 3 colonnes de 360 px, toutes séparées par le même espace (24 px)
     const int v0 = kTop, v1 = v0 + kHv + kGap, v2 = v1 + kHv + kGap;
     for (int k = 0; k < 11; ++k) P(kRcCard[k], 0, 0, 0, 0);   // seules les cartes de l'onglet affiché ont une place
     if (g_tab == TAB_MIC) {   // onglet « Micro » : 3 colonnes x 2 lignes
@@ -4298,6 +4298,17 @@ static void DrawMixPage(Graphics& g)
             const RectF col(cx - colW * 0.5f, ty0 - 8.0f, colW, ty1 - ty0 + 16.0f);
             FillRound(g, col, 13.0f, Color(20, 255, 255, 255));
             const float lv = std::max(0.0f, std::min(1.0f, a.level));
+            {   // traînée : ancien niveau plus haut que le niveau en direct, dessinée plus sombre, uniquement au-dessus de la barre en direct
+                const float tl = std::max(0.0f, std::min(1.0f, a.trail));
+                const float liveH = lv > 0.01f ? std::max(14.0f, col.Height * lv) : 0.0f;
+                const float trH = tl > 0.01f ? std::max(14.0f, col.Height * tl) : 0.0f;
+                if (trH > liveH + 1.0f) {
+                    GraphicsState st = g.Save();
+                    g.SetClip(RectF(col.X - 1.0f, col.Y + col.Height - trH, colW + 2.0f, trH - liveH + 1.0f), CombineModeReplace);
+                    FillRound(g, RectF(col.X, col.Y + col.Height - trH, colW, trH), 13.0f, Color(40, 255, 255, 255));   // plus sombre que le niveau en direct (alpha 96)
+                    g.Restore(st);
+                }
+            }
             if (lv > 0.01f) {
                 const float fh = std::max(14.0f, col.Height * lv);
                 auto seg = [&](float f0, float f1, Color cc) {

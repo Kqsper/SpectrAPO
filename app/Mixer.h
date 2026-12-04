@@ -48,6 +48,8 @@ struct MixApp {
     float volume = 1.0f;         // 0..1
     bool  muted  = false;
     float level  = 0.0f;         // niveau affiché 0..1 (échelle en dB, retombée progressive)
+    float trail  = 0.0f;         // traînée 0..1 : ancien niveau, maintenu un court instant puis qui retombe jusqu'au niveau en direct
+    int   trailHold = 0;         // nombre d'images pendant lesquelles la traînée est maintenue avant de retomber
     std::vector<MixSess> sess;
 };
 
@@ -297,11 +299,15 @@ static void MixReadState(int keepVol)
         MixApp& a = g_mixApps[i];
         float peak = 0.0f, vmax = 0.0f;
         bool allMuted = !a.sess.empty();
-        if (a.master) {   // volume général de la sortie : volume, muet et niveau (déjà après le volume)
-            BOOL mm = FALSE; float pv = 0.0f, pp = 0.0f;
+        if (a.master) {   // volume général de la sortie : volume, muet et niveau (mesuré avant le volume : le gain est appliqué ci-dessous)
+            BOOL mm = FALSE; float pv = 0.0f, pp = 0.0f, gdb = 0.0f;
             if (g_mixEpv) { g_mixEpv->GetMasterVolumeLevelScalar(&pv); g_mixEpv->GetMute(&mm); }
             if (g_mixEpm) g_mixEpm->GetPeakValue(&pp);
-            vmax = pv; peak = pp; allMuted = mm != FALSE;
+            // le niveau mesuré sur la sortie est celui AVANT le volume général de Windows (il ne bouge pas avec le curseur) :
+            // on applique le gain du volume (en dB, comme l'oreille l'entend ; à défaut la valeur du curseur) pour que la barre et les dB baissent avec lui
+            float gain = pv;
+            if (g_mixEpv && SUCCEEDED(g_mixEpv->GetMasterVolumeLevel(&gdb))) gain = powf(10.0f, gdb / 20.0f);
+            vmax = pv; peak = pp * std::max(0.0f, std::min(1.0f, gain)); allMuted = mm != FALSE;
         }
         for (MixSess& s : a.sess) {
             float p = 0.0f;
@@ -316,16 +322,20 @@ static void MixReadState(int keepVol)
         // échelle en dB : -60 dB = barre vide, 0 dB = barre pleine ; la barre monte tout de suite et retombe doucement
         float target = 0.0f;
         if (peak > 0.00001f && !a.muted) target = std::max(0.0f, std::min(1.0f, 1.0f + 20.0f * log10f(peak) / 60.0f));
-        a.level = target > a.level ? target : a.level * 0.80f + target * 0.20f;
+        a.level = target > a.level ? target : a.level * 0.60f + target * 0.40f;   // retombée assez rapide : la traînée montre la baisse
         if (a.level < 0.005f) a.level = 0.0f;
+        // traînée : suit le niveau quand il monte ; quand il baisse, elle reste ~0,4 s (8 images de 50 ms) puis retombe doucement jusqu'au niveau en direct
+        if (a.level >= a.trail) { a.trail = a.level; a.trailHold = 0; }
+        else if (a.trailHold < 8) ++a.trailHold;
+        else a.trail = std::max(a.level, a.trail - 0.015f);
     }
 }
 
 // Reconstruit la liste des applications de la sortie choisie, et se réabonne aux notifications
 static void MixRefresh()
 {
-    std::map<std::wstring, float> oldLevel;   // les barres ne retombent pas à zéro à chaque reconstruction
-    for (const MixApp& a : g_mixApps) oldLevel[a.key] = a.level;
+    std::map<std::wstring, float> oldLevel, oldTrail;   // les barres ne retombent pas à zéro à chaque reconstruction
+    for (const MixApp& a : g_mixApps) { oldLevel[a.key] = a.level; oldTrail[a.key] = a.trail; }
     MixClear();
     if (g_mixMgr) {
         if (MixSn()) g_mixMgr->UnregisterSessionNotification(MixSn());
@@ -399,6 +409,8 @@ static void MixRefresh()
             app->system = sys;
             auto it = oldLevel.find(key);
             if (it != oldLevel.end()) app->level = it->second;
+            auto it2 = oldTrail.find(key);
+            if (it2 != oldTrail.end()) app->trail = it2->second;
         }
         if (st == AudioSessionStateActive) app->active = true;
         app->sess.push_back(ms);
@@ -417,6 +429,8 @@ static void MixRefresh()
         m.active = true;
         auto it = oldLevel.find(m.key);
         if (it != oldLevel.end()) m.level = it->second;
+        auto it2 = oldTrail.find(m.key);
+        if (it2 != oldTrail.end()) m.trail = it2->second;
     }
     MixReadState(-1);
 }
