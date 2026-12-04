@@ -30,7 +30,7 @@ jobs:
         run: |
           $v = '${{ github.ref_name }}' -replace '^v',''
           if ('${{ github.ref_type }}' -eq 'tag' -and $v -match '^\d+(\.\d+){1,3}$') {
-            "args=-DSPECTRAPO_VERSION=$v" >> $env:GITHUB_OUTPUT
+            "args=-DSPECTRAPO_RELEASE_VERSION=$v" >> $env:GITHUB_OUTPUT
           } else {
             "args=" >> $env:GITHUB_OUTPUT   # pas de tag : version par défaut de CMakeLists.txt
           }
