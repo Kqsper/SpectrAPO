@@ -61,7 +61,7 @@ using std::min; using std::max;
 #pragma comment(lib, "propsys.lib")
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
-enum { B_MIC = 1, B_REFRESH, B_INSTALL, B_UNINSTALL, B_GAIN, B_GAINTOG, B_ADD, B_OPEN, B_TOGGLE, B_REMOVE, B_EQ, B_EQTOG, B_REV, B_REVTOG, B_REVHK, B_DEL, B_DELTOG, B_DELHK, B_PIT, B_PITTOG, B_PITLOHK, B_PITHIHK, B_DES, B_DESTOG, B_COMP, B_COMPTOG, B_NG, B_NGTOG, B_NS, B_NSTOG, B_MEG, B_MEGATOG, B_MEGAHK, B_VIB, B_VIBTOG, B_VIBHK, B_LISTEN, B_AUTOEQ, B_EQRESET, B_EQFORGET, B_EQVOX, B_EQPROF, B_EQSTR, B_PRESET, B_PRESETSAVE, B_PRESETDEL, B_EQCURVE, B_ORD0, B_ORD1, B_ORD2, B_ORD3, B_ORD4, B_ORD5, B_ORD6, B_ORD7, B_ORD8, B_ORD9, B_ORD10, B_ORDBTN, B_LANG, B_BACK, B_DTOG, B_DORD, B_DHK0, B_DHK1, B_DDEF, B_MICBTN, B_MICPANEL, B_MICOUT, B_ORDPANEL, B_ORDOUT, B_ORDCARD, B_ORDRST, B_MIXBTN, B_MIXPANEL, B_MIXOUT, B_MIXDEV, B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_ROW = 100, B_BAND = 1000, B_SLIDER = 3000, B_SB = 6000 };   // B_SB + 8 * son + partie : 0 lecture, 1 volume, 2 raccourci, 3 retirer, 4 importer, 5 vibrato, 6 pitch, 7 enregistrer le son du PC
+enum { B_MIC = 1, B_REFRESH, B_INSTALL, B_UNINSTALL, B_GAIN, B_GAINTOG, B_ADD, B_OPEN, B_TOGGLE, B_REMOVE, B_EQ, B_EQTOG, B_REV, B_REVTOG, B_REVHK, B_DEL, B_DELTOG, B_DELHK, B_PIT, B_PITTOG, B_PITLOHK, B_PITHIHK, B_DES, B_DESTOG, B_COMP, B_COMPTOG, B_NG, B_NGTOG, B_NS, B_NSTOG, B_MEG, B_MEGATOG, B_MEGAHK, B_VIB, B_VIBTOG, B_VIBHK, B_LISTEN, B_AUTOEQ, B_EQRESET, B_EQFORGET, B_EQVOX, B_EQPROF, B_EQSTR, B_PRESET, B_PRESETSAVE, B_PRESETDEL, B_EQCURVE, B_ORD0, B_ORD1, B_ORD2, B_ORD3, B_ORD4, B_ORD5, B_ORD6, B_ORD7, B_ORD8, B_ORD9, B_ORD10, B_ORDBTN, B_LANG, B_BACK, B_DTOG, B_DORD, B_DHK0, B_DHK1, B_DDEF, B_MICBTN, B_MICPANEL, B_MICOUT, B_ORDPANEL, B_ORDOUT, B_ORDCARD, B_ORDRST, B_MIXBTN, B_MIXPANEL, B_MIXOUT, B_MIXDEV, B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_MIXHID, B_ROW = 100, B_BAND = 1000, B_SLIDER = 3000, B_SB = 6000 };   // B_SB + 8 * son + partie : 0 lecture, 1 volume, 2 raccourci, 3 retirer, 4 importer, 5 vibrato, 6 pitch, 7 enregistrer le son du PC
 
 // Emplacement de l'effet sur le micro (FxProperties du point de terminaison) :
 //  - mode 0 "ancien" : GFX  {d04e05a6-...},2   (pilotes sans effets modernes)
@@ -2410,32 +2410,37 @@ static bool g_mixTimerOn = false;              // minuteur 5 : relit les niveaux
 static const int B_MIX = 9000;                 // B_MIX + 4 * application + partie : 0 muet, 1 curseur de volume
 static const int kMixTop = 66, kMixCardW = 126, kMixPitch = 140, kMixVis = 8, kMixCardH = 600;   // cartes : haut, largeur, pas, nombre visible (au-delà : défilement), hauteur
 
-static RECT MixDevRect() { RECT r = { 24, 10, 1152, 48 }; return r; }
+static RECT MixDevRect() { RECT r = { 24, 10, 544, 48 }; return r; }                 // carte « Sortie audio » (courte)
+static RECT MixHiddenRect() { RECT r = { 560, 10, 800, 48 }; return r; }             // bouton « Applications masquées » (à droite, avec un espace)
 static RECT MixCardRect(int vis)
 {
     // les cartes sont toujours centrées dans le logiciel (recentrées automatiquement quand une application apparaît ou disparaît)
-    const int shown = std::max(1, std::min((int)g_mixApps.size(), kMixVis));
+    const int shown = std::max(1, std::min((int)MixVisible().size(), kMixVis));
     const int total = shown * kMixPitch - (kMixPitch - kMixCardW);
     RECT r; r.left = 24 + (1128 - total) / 2 + vis * kMixPitch; r.top = kMixTop; r.right = r.left + kMixCardW; r.bottom = r.top + kMixCardH; return r;
 }
 static int  MixTrackTop(const RECT& c) { return c.top + 146; }       // haut de la course du curseur vertical (100 %)
 static int  MixTrackBot(const RECT& c) { return c.bottom - 136; }    // bas de la course (0 %)
+static RECT MixHideRect(const RECT& c)   { const int cx = (c.left + c.right) / 2; RECT r = { cx - 20, c.bottom - 28, cx + 20, c.bottom - 6 }; return r; }   // petit « ^ » : masque la carte
 static RECT MixMuteRect(const RECT& c)   { const int cx = (c.left + c.right) / 2; RECT r = { cx - 31, c.bottom - 70, cx + 31, c.bottom - 30 }; return r; }
 static RECT MixSliderRect(const RECT& c) { const int cx = (c.left + c.right) / 2; RECT r = { cx - 28, MixTrackTop(c) - 14, cx + 28, MixTrackBot(c) + 14 }; return r; }
 static void MixClampScroll()
 {
-    const int n = (int)g_mixApps.size();
+    const int n = (int)MixVisible().size();
     g_mixScroll = std::max(0, std::min(g_mixScroll, std::max(0, n - kMixVis)));
 }
 // Élément sous le curseur de la souris quand l'onglet « Mixeur » est affiché
 static int MixHit(int x, int y)
 {
     if (PtIn(MixDevRect(), x, y)) return B_MIXDEV;
+    if (PtIn(MixHiddenRect(), x, y)) return B_MIXHID;
     MixClampScroll();
-    const int vis = std::min((int)g_mixApps.size(), kMixVis);
+    const std::vector<int> vl = MixVisible();
+    const int vis = std::min((int)vl.size(), kMixVis);
     for (int v = 0; v < vis; ++v) {
         const RECT c = MixCardRect(v);
-        const int i = g_mixScroll + v;
+        const int i = vl[g_mixScroll + v];
+        if (PtIn(MixHideRect(c), x, y)) return B_MIX + 4 * i + 2;
         if (PtIn(MixMuteRect(c), x, y)) return B_MIX + 4 * i;
         if (PtIn(MixSliderRect(c), x, y)) return B_MIX + 4 * i + 1;
     }
@@ -2446,7 +2451,9 @@ static void MixVolFromPy(int i, int py)
 {
     int lx, ly;
     ToLogical(0, py, &lx, &ly);
-    const int vis = std::max(0, std::min(kMixVis - 1, i - g_mixScroll));
+    int pos = 0;
+    { const std::vector<int> vl = MixVisible(); for (int k = 0; k < (int)vl.size(); ++k) if (vl[k] == i) { pos = k; break; } }
+    const int vis = std::max(0, std::min(kMixVis - 1, pos - g_mixScroll));
     const RECT c = MixCardRect(vis);
     const float y0 = (float)MixTrackTop(c), y1 = (float)MixTrackBot(c);
     const int pct = (int)floorf((y1 - (float)ly) / (y1 - y0) * 100.0f + 0.5f);
@@ -4221,21 +4228,39 @@ static void DrawMixPage(Graphics& g)
         Txt(g, TR(L"Sortie audio"), 12, true, cMuted, RectF((REAL)dv.left + 50, (REAL)dv.top, 100, dh));
         const bool follow = g_mixDevId.empty() && !g_mixDevName.empty();
         Txt(g, g_mixDevName.empty() ? TR(L"Aucune sortie audio détectée") : g_mixDevName.c_str(), 15, false, cText,
-            RectF((REAL)dv.left + 156, (REAL)dv.top, (REAL)(dv.right - dv.left) - 156 - 240, dh));
-        if (follow) {
+            RectF((REAL)dv.left + 156, (REAL)dv.top, (REAL)(dv.right - dv.left) - 156 - 58, dh));
+        if (follow) {   // sortie par défaut de Windows (suivie) : simple point vert
             SolidBrush dot(cGreen);
-            g.FillEllipse(&dot, (REAL)dv.right - 228, dmid - 4, 8.0f, 8.0f);
-            Txt(g, TR(L"Par défaut de Windows"), 13, false, cGreen, RectF((REAL)dv.right - 214, (REAL)dv.top, 170, dh));
+            g.FillEllipse(&dot, (REAL)dv.right - 46, dmid - 4, 8.0f, 8.0f);
         }
-        DrawChevron(g, (REAL)dv.right - 22, dmid);
+        DrawChevron(g, (REAL)dv.right - 20, dmid);
     }
-    const int n = (int)g_mixApps.size(), vis = std::min(n, kMixVis);
+    {   // bouton « Applications masquées »
+        const RECT hr = MixHiddenRect();
+        const RectF hf = RF(hr);
+        const bool hot = g_hot == B_MIXHID, down = hot && g_down == B_MIXHID;
+        FillRound(g, hf, 14, down ? Color(34, 255, 255, 255) : hot ? Color(74, 255, 255, 255) : Color(48, 255, 255, 255));
+        {
+            GraphicsPath bp; RoundPath(bp, hf, 14);
+            Pen bd(Color(hot ? 90 : 56, 255, 255, 255), 1.0f);
+            g.DrawPath(&bd, &bp);
+        }
+        const float ex = hf.X + 28.0f, ey = hf.Y + hf.Height * 0.5f;   // logo : œil barré
+        Pen ep(cText, 1.8f); ep.SetStartCap(LineCapRound); ep.SetEndCap(LineCapRound);
+        g.DrawBezier(&ep, ex - 10.0f, ey, ex - 5.0f, ey - 7.0f, ex + 5.0f, ey - 7.0f, ex + 10.0f, ey);
+        g.DrawBezier(&ep, ex - 10.0f, ey, ex - 5.0f, ey + 7.0f, ex + 5.0f, ey + 7.0f, ex + 10.0f, ey);
+        g.DrawEllipse(&ep, ex - 2.6f, ey - 2.6f, 5.2f, 5.2f);
+        g.DrawLine(&ep, ex - 8.0f, ey + 8.0f, ex + 8.0f, ey - 8.0f);
+        Txt(g, TR(L"Applications masquées"), 14, false, cText, RectF(hf.X + 50.0f, hf.Y, hf.Width - 58.0f, hf.Height));
+    }
+    const std::vector<int> vl = MixVisible();
+    const int n = (int)vl.size(), vis = std::min(n, kMixVis);
     if (n == 0) {
-        Txt(g, TR(L"Aucune application n'utilise le son pour le moment."), 14, false, cMuted, RectF(24.0f, (REAL)kMixTop, 1128.0f, 80.0f), StringAlignmentCenter);
+        Txt(g, g_mixHidden.empty() ? TR(L"Aucune application n'utilise le son pour le moment.") : TR(L"Toutes les applications sont masquées."), 14, false, cMuted, RectF(24.0f, (REAL)kMixTop, 1128.0f, 80.0f), StringAlignmentCenter);
         return;
     }
     for (int v = 0; v < vis; ++v) {
-        const int i = g_mixScroll + v;
+        const int i = vl[g_mixScroll + v];
         const MixApp& a = g_mixApps[i];
         const RECT c = MixCardRect(v);
         const float cx = (float)(c.left + c.right) * 0.5f;
@@ -4259,11 +4284,11 @@ static void DrawMixPage(Graphics& g)
                 GraphicsState st = g.Save();
                 g.TranslateTransform(cx, iy + is * 0.5f);
                 g.ScaleTransform(1.5f, 1.5f);
-                DrawSpeakerIcon(g, 0.0f, 0.0f, dim ? cMuted : cText, a.muted);
+                DrawSpeakerIcon(g, 0.0f, 0.0f, dim ? cMuted : (a.master ? cYellow : cText), a.muted);
                 g.Restore(st);
             }
         }
-        Txt(g, a.system ? TR(L"Sons système") : a.name.c_str(), 14, false, dim ? cMuted : cText,
+        Txt(g, a.master ? TR(L"Volume Windows") : a.system ? TR(L"Sons système") : a.name.c_str(), 14, false, dim ? cMuted : cText,
             RectF((REAL)c.left + 6, (REAL)c.top + 76, (REAL)(c.right - c.left) - 12, 26), StringAlignmentCenter);
 
         // curseur vertical + niveau sonore en direct (colonne translucide derrière le curseur)
@@ -4325,6 +4350,15 @@ static void DrawMixPage(Graphics& g)
                                  : (down ? Color(24, 255, 255, 255) : hot ? Color(80, 255, 255, 255) : Color(34, 255, 255, 255));
             FillRound(g, RF(mr), 12, fill);
             DrawSpeakerIcon(g, (float)(mr.left + mr.right) * 0.5f - 0.5f, (float)(mr.top + mr.bottom) * 0.5f, a.muted ? Color(255, 255, 150, 150) : cText, a.muted);
+        }
+        {   // petit « ^ » en bas au centre : masque la carte de cette application
+            const RECT hr = MixHideRect(c);
+            const bool hot = g_hot == B_MIX + 4 * i + 2;
+            const float hx = (float)(hr.left + hr.right) * 0.5f, hy = (float)(hr.top + hr.bottom) * 0.5f;
+            if (hot) FillRound(g, RF(hr), 8, Color(40, 255, 255, 255));
+            Pen cp(hot ? cText : cMuted, 2.0f); cp.SetStartCap(LineCapRound); cp.SetEndCap(LineCapRound); cp.SetLineJoin(LineJoinRound);
+            PointF pts[3] = { PointF(hx - 6, hy + 3), PointF(hx, hy - 3), PointF(hx + 6, hy + 3) };
+            g.DrawLines(&cp, pts, 3);
         }
     }
     if (n > vis) {   // barre de défilement horizontale (molette)
@@ -5187,6 +5221,39 @@ static void PickMic()
 }
 
 // Bouton « Sortie audio » du mixeur : la sortie par défaut de Windows (suivie si elle change) ou une sortie précise
+// Nom affiché d'une application masquée (clé = .exe en minuscules ; l'application peut être fermée)
+static std::wstring MixKeyName(const std::wstring& k)
+{
+    if (k == L"*system*") return TR(L"Sons système");
+    if (k == L"*master*") return TR(L"Volume Windows");
+    for (const MixApp& a : g_mixApps) if (a.key == k && !a.name.empty()) return a.name;
+    std::wstring f = k;
+    const size_t p = f.find_last_of(L"\\/");
+    if (p != std::wstring::npos) f = f.substr(p + 1);
+    const size_t d = f.rfind(L'.');
+    if (d != std::wstring::npos && d > 0) f = f.substr(0, d);
+    return f.empty() ? k : f;
+}
+// Bouton « Applications masquées » : liste des cartes cachées ; un clic sur une application la réaffiche
+static void PickHiddenApps()
+{
+    std::vector<std::wstring> keys(g_mixHidden.begin(), g_mixHidden.end());
+    std::vector<OwnerItem> items;
+    if (keys.empty()) items.push_back({ TR(L"Aucune application masquée"), false, true });
+    else {
+        items.push_back({ TR(L"Tout afficher"), false, false });
+        for (const std::wstring& k : keys) items.push_back({ MixKeyName(k), false, false });
+    }
+    const RECT hr = MixHiddenRect();
+    POINT pt = { (LONG)(g_ox + kSideW * g_s + hr.left * g_s), (LONG)(g_oy + ((hr.bottom + kShiftY) * g_s) + 4) };
+    ClientToScreen(g_hwnd, &pt);
+    const int idx = ShowDarkMenu(items, pt);
+    if (idx < 0 || keys.empty()) return;
+    if (idx == 0) MixUnhideAll();
+    else if (idx - 1 < (int)keys.size()) MixUnhideKey(keys[idx - 1]);
+    MixClampScroll();
+    Redraw();
+}
 static void PickMixOutput()
 {
     MixEnumDevices();   // liste à jour (sorties branchées depuis l'ouverture du panneau)
@@ -5213,6 +5280,7 @@ static void MixActivate(int id)
 {
     const int i = (id - B_MIX) >> 2, part = (id - B_MIX) & 3;
     if (part == 0) { MixToggleMute(i); Redraw(); }
+    else if (part == 2) { MixHideApp(i); MixClampScroll(); Redraw(); }   // « ^ » : masque la carte
 }
 
 // Bouton de langue (en haut à droite) : English / Français / Español / Deutsch. Le choix est mémorisé (HKLM\\SOFTWARE\\SpectrAPO\\Language) ;
@@ -5715,6 +5783,7 @@ static void Activate(int id)
     case B_MICBTN:    if (g_detail < 0) { g_micOpen = !g_micOpen; g_ordOpen = false; } Redraw(); break;
     case B_TAB0: case B_TAB1: case B_TAB2: case B_TAB3: SetTab(id - B_TAB0); break;
     case B_MIXDEV:    PickMixOutput(); break;
+    case B_MIXHID:    PickHiddenApps(); break;
     case B_MIC:       PickMic(); break;
     case B_LANG:      PickLanguage(); break;
     case B_BACK:      CloseDetail(); break;

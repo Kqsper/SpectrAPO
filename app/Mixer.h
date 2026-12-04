@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <atomic>
 #include <algorithm>
 #include <cmath>
@@ -42,6 +43,7 @@ struct MixApp {
     std::wstring key;            // exécutable en minuscules (ou « *system* » pour les sons système) : sert à regrouper les sessions
     std::wstring name;           // nom affiché (description du fichier .exe)
     bool  system = false;        // sons système de Windows (nom traduit par l'interface)
+    bool  master = false;        // carte « Volume Windows » : volume général de la sortie (IAudioEndpointVolume), pas une application
     bool  active = false;        // au moins une session en cours de lecture (sinon : application ouverte mais silencieuse)
     float volume = 1.0f;         // 0..1
     bool  muted  = false;
@@ -57,6 +59,9 @@ static std::wstring        g_mixDevId;      // sortie choisie ; vide = sortie pa
 static std::wstring        g_mixDevName;    // nom de la sortie réellement utilisée
 static std::wstring        g_mixDefName;    // nom de la sortie par défaut de Windows
 static HWND                g_mixHwnd = nullptr;
+static IAudioEndpointVolume*   g_mixEpv = nullptr;   // volume général de la sortie choisie (carte « Volume Windows »)
+static IAudioMeterInformation* g_mixEpm = nullptr;   // niveau de la sortie (après le volume général)
+static std::set<std::wstring>  g_mixHidden;          // applications masquées (clé = .exe en minuscules), mémorisées dans le registre
 static std::atomic<bool>   g_mixPending{ false };   // un WM_MIXCHANGED est déjà en attente (évite d'inonder la fenêtre)
 
 static IMMDeviceEnumerator*  g_mixEnum = nullptr;
@@ -185,6 +190,14 @@ static void MixLoadPrefs()
     DWORD cb = sizeof(buf);
     g_mixDevId.clear();
     if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", L"MixerOutput", RRF_RT_REG_SZ, nullptr, buf, &cb) == ERROR_SUCCESS) g_mixDevId = buf;
+    g_mixHidden.clear();
+    static wchar_t hb[8192];   // applications masquées : clés séparées par « | »
+    DWORD hcb = sizeof(hb);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", L"MixerHidden", RRF_RT_REG_SZ, nullptr, hb, &hcb) == ERROR_SUCCESS) {
+        std::wstring all = hb, cur;
+        for (wchar_t ch : all) { if (ch == L'|') { if (!cur.empty()) g_mixHidden.insert(cur); cur.clear(); } else cur += ch; }
+        if (!cur.empty()) g_mixHidden.insert(cur);
+    }
 }
 static void MixSavePrefs()
 {
@@ -192,6 +205,12 @@ static void MixSavePrefs()
     if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &k, nullptr) == ERROR_SUCCESS) {
         if (g_mixDevId.empty()) RegDeleteValueW(k, L"MixerOutput");
         else RegSetValueExW(k, L"MixerOutput", 0, REG_SZ, (const BYTE*)g_mixDevId.c_str(), (DWORD)((g_mixDevId.size() + 1) * sizeof(wchar_t)));
+        if (g_mixHidden.empty()) RegDeleteValueW(k, L"MixerHidden");
+        else {
+            std::wstring all;
+            for (const std::wstring& h : g_mixHidden) { all += h; all += L'|'; }
+            if (all.size() < 8000) RegSetValueExW(k, L"MixerHidden", 0, REG_SZ, (const BYTE*)all.c_str(), (DWORD)((all.size() + 1) * sizeof(wchar_t)));
+        }
         RegCloseKey(k);
     }
 }
@@ -266,6 +285,8 @@ static void MixClear()
         a.sess.clear();
     }
     g_mixApps.clear();
+    if (g_mixEpm) { g_mixEpm->Release(); g_mixEpm = nullptr; }
+    if (g_mixEpv) { g_mixEpv->Release(); g_mixEpv = nullptr; }
 }
 
 // Relit le volume, le muet et le niveau de chaque application (minuteur de l'interface). 'keepVol' : application dont le curseur est en
@@ -276,6 +297,12 @@ static void MixReadState(int keepVol)
         MixApp& a = g_mixApps[i];
         float peak = 0.0f, vmax = 0.0f;
         bool allMuted = !a.sess.empty();
+        if (a.master) {   // volume général de la sortie : volume, muet et niveau (déjà après le volume)
+            BOOL mm = FALSE; float pv = 0.0f, pp = 0.0f;
+            if (g_mixEpv) { g_mixEpv->GetMasterVolumeLevelScalar(&pv); g_mixEpv->GetMute(&mm); }
+            if (g_mixEpm) g_mixEpm->GetPeakValue(&pp);
+            vmax = pv; peak = pp; allMuted = mm != FALSE;
+        }
         for (MixSess& s : a.sess) {
             float p = 0.0f;
             float v = 0.0f;
@@ -310,6 +337,8 @@ static void MixRefresh()
     IMMDevice* dev = MixOpenDevice();
     if (!dev) return;
     g_mixDevName = MixDevName(dev);
+    dev->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, (void**)&g_mixEpv);        // volume général (carte « Volume Windows »)
+    dev->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, (void**)&g_mixEpm);
     IAudioSessionManager2* mgr = nullptr;
     const HRESULT hr = dev->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, (void**)&mgr);
     dev->Release();
@@ -380,6 +409,15 @@ static void MixRefresh()
         if (a.system != b.system) return !a.system;   // sons système en dernier
         return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
     });
+    if (g_mixEpv) {   // carte « Volume Windows » : toujours en dernier, juste après « Sons système »
+        g_mixApps.push_back(MixApp());
+        MixApp& m = g_mixApps.back();
+        m.key = L"*master*";
+        m.master = true;
+        m.active = true;
+        auto it = oldLevel.find(m.key);
+        if (it != oldLevel.end()) m.level = it->second;
+    }
     MixReadState(-1);
 }
 
@@ -390,6 +428,7 @@ static void MixSetMute(int i, bool mute)
 {
     if (i < 0 || i >= (int)g_mixApps.size()) return;
     MixApp& a = g_mixApps[i];
+    if (a.master && g_mixEpv) g_mixEpv->SetMute(mute ? TRUE : FALSE, nullptr);
     for (MixSess& s : a.sess) if (s.vol) s.vol->SetMute(mute ? TRUE : FALSE, nullptr);
     a.muted = mute;
     if (mute) a.level = 0.0f;
@@ -401,12 +440,24 @@ static void MixToggleMute(int i)
     MixSetMute(i, !g_mixApps[i].muted);
 }
 
+// Applications masquées (carte cachée par le « ^ » ; le bouton « Applications masquées » les réaffiche)
+static void MixHideApp(int i) { if (i < 0 || i >= (int)g_mixApps.size()) return; g_mixHidden.insert(g_mixApps[i].key); MixSavePrefs(); }
+static void MixUnhideKey(const std::wstring& k) { g_mixHidden.erase(k); MixSavePrefs(); }
+static void MixUnhideAll() { g_mixHidden.clear(); MixSavePrefs(); }
+static std::vector<int> MixVisible()   // indices (dans g_mixApps) des cartes affichées
+{
+    std::vector<int> v;
+    for (int i = 0; i < (int)g_mixApps.size(); ++i) if (!g_mixHidden.count(g_mixApps[i].key)) v.push_back(i);
+    return v;
+}
+
 // Volume 0..1 (arrondi au pour cent) pour toutes les sessions de l'application ; un volume > 0 réactive le son (comme Windows)
 static void MixSetVolume(int i, float v)
 {
     if (i < 0 || i >= (int)g_mixApps.size()) return;
     v = std::max(0.0f, std::min(1.0f, floorf(v * 100.0f + 0.5f) / 100.0f));
     MixApp& a = g_mixApps[i];
+    if (a.master && g_mixEpv) g_mixEpv->SetMasterVolumeLevelScalar(v, nullptr);
     for (MixSess& s : a.sess) if (s.vol) s.vol->SetMasterVolume(v, nullptr);
     a.volume = v;
     if (v > 0.0f && a.muted) MixSetMute(i, false);
