@@ -84,6 +84,17 @@ set(SPECTRAPO_VERSION "1.0.3")
 if(SPECTRAPO_RELEASE_VERSION)
   set(SPECTRAPO_VERSION "${SPECTRAPO_RELEASE_VERSION}")
 endif()
+# Même version pour les propriétés du fichier .exe (onglet Détails) : 1.0.3 -> 1,0,3,0
+string(REPLACE "." ";" _spv "${SPECTRAPO_VERSION}")
+list(LENGTH _spv _spv_len)
+while(_spv_len LESS 4)
+  list(APPEND _spv 0)
+  list(LENGTH _spv _spv_len)
+endwhile()
+list(GET _spv 0 SPECTRAPO_V1)
+list(GET _spv 1 SPECTRAPO_V2)
+list(GET _spv 2 SPECTRAPO_V3)
+list(GET _spv 3 SPECTRAPO_V4)
 configure_file(app/SpectrAPOVersion.h.in ${CMAKE_BINARY_DIR}/generated/SpectrAPOVersion.h @ONLY)
 
 # 11) Application (interface) - demande les droits administrateur

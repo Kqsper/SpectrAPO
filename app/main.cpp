@@ -1845,16 +1845,9 @@ static RECT kRcOrdBtn;                                    // bouton « Ordre d'a
 static bool  g_ordOpen = false;                           // panneau « Ordre d'application » déplié
 static int   g_ordFrom = -1, g_ordTo = -1;                // glisser-déposer : position d'origine / position visée (-1 = pas de glissement)
 static float g_ordY = 0.0f;                               // ordonnée (logique) de la souris pendant le glissement
-static const wchar_t* AppVersionW()          // version de ce programme (donnée par CMake : SPECTRAPO_VERSION)
+static const wchar_t* AppVersionW()          // version de ce programme (donnée par CMake : SPECTRAPO_VERSION), constante : sûre entre les threads
 {
-    static wchar_t v[32];
-    if (!v[0]) {
-        const char* s = SPECTRAPO_VERSION;
-        int i = 0;
-        for (; s[i] && i < 31; ++i) v[i] = (wchar_t)(unsigned char)s[i];
-        v[i] = 0;
-    }
-    return v;
+    return L"" SPECTRAPO_VERSION;
 }
 
 static RECT kRcLang;                                      // onglet de langue (en haut à droite, dans l'en-tête)
@@ -3461,10 +3454,17 @@ static void DrawHeader(Graphics& g)
         g.DrawLine(&pen, cx - 9.0f, cy, cx + 9.0f, cy);
         const std::wstring label = std::wstring(kSpectrLangNames[SpectrLangGet()]) + L"  \u25BE";
         Txt(g, label.c_str(), 15, true, tc, RectF(x + 52.0f, y + 8.0f, w - 54.0f, h - 4.0f));
-        // numéro de version, en petit sous la langue (en haut à droite)
-        wchar_t ver[48];
-        StringCchPrintfW(ver, ARRAYSIZE(ver), L"v%s", AppVersionW());
-        Txt(g, ver, 11, false, Color(210, 255, 255, 255), RectF(x, (REAL)kRcLang.bottom - 8.0f, w - 14.0f, 14.0f), StringAlignmentFar);
+        // numéro de version, en petit sous la langue (en haut à droite) : format dédié, sans retour à la ligne ni points de suspension
+        {
+            wchar_t ver[48];
+            StringCchPrintfW(ver, ARRAYSIZE(ver), L"v%s", AppVersionW());
+            StringFormat vf;
+            vf.SetAlignment(StringAlignmentFar); vf.SetLineAlignment(StringAlignmentCenter);
+            vf.SetTrimming(StringTrimmingNone); vf.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsNoClip);
+            const Font* vfont = CachedFont(11, false);
+            SolidBrush vb(Color(210, 255, 255, 255));
+            g.DrawString(ver, -1, vfont, RectF(x - 80.0f, (REAL)kRcLang.bottom - 8.0f, w + 80.0f - 14.0f, 14.0f), &vf, &vb);
+        }
     }
 }
 
