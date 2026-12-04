@@ -235,6 +235,7 @@ static const SpectrTrRow kAppTr[] = {
     { L"Importer un son", L"Import a sound", L"Importar un sonido", L"Sound importieren" },
     { L"Enregistrer", L"Record", L"Grabar", L"Aufnehmen" },
     { L"Arrêter", L"Stop", L"Detener", L"Stopp" },
+    { L"Enregistrer %d s", L"Record %d s", L"Grabar %d s", L"Aufnehmen %d s" },
     { L"Enregistrement", L"Recording", L"Grabación", L"Aufnahme" },
     { L"Aucun son n'a été capté. Lancez le son sur le PC, puis appuyez sur Enregistrer.", L"No sound was captured. Start the sound on the PC, then press Record.", L"No se captó ningún sonido. Inicie el sonido en el PC y pulse Grabar.", L"Es wurde kein Ton erfasst. Starten Sie den Ton am PC und drücken Sie dann Aufnehmen." },
     { L"Impossible d'enregistrer le son du PC (sortie audio indisponible).", L"Unable to record the PC sound (audio output unavailable).", L"No se puede grabar el sonido del PC (salida de audio no disponible).", L"Der PC-Ton kann nicht aufgenommen werden (Audioausgabe nicht verfügbar)." },

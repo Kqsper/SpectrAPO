@@ -4124,7 +4124,7 @@ static void DrawSoundboard(Graphics& g)
         if (rec) {
             int left = kRecSec - (int)((GetTickCount64() - g_recT0) / 1000); if (left < 0) left = 0; if (left > kRecSec) left = kRecSec;
             StringCchPrintfW(rt, 64, L"%s · %d s", TR(L"Arrêter"), left);
-        } else StringCchPrintfW(rt, 64, L"%s %d s", TR(L"Enregistrer"), kRecSec);
+        } else StringCchPrintfW(rt, 64, TR(L"Enregistrer %d s"), kRecSec);
         Txt(g, rt, 13, true, cText, RectF((REAL)rr.left + 32, (REAL)rr.top, (REAL)(rr.right - rr.left - 36), (REAL)(rr.bottom - rr.top)), StringAlignmentCenter);
     }
 }
@@ -4878,7 +4878,10 @@ static void PitchHotkey(int mode)
 
 static void HotkeyAction(int k)
 {
-    if (k >= HK_SND0) SbPlay(k - HK_SND0);   // son de la soundboard
+    if (k >= HK_SND0) {   // son de la soundboard : un 2e appui pendant la lecture l'arrête
+        const int s = k - HK_SND0;
+        if (SbIsPlaying(s)) SbStop(s); else SbPlay(s);
+    }
     else if (k == HK_PITL) PitchHotkey(0);
     else if (k == HK_PITH) PitchHotkey(1);
     else ToggleSlot(*HkSlotVar(k));
