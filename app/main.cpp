@@ -12,11 +12,13 @@
 #include "../common/SbVibrato.h"
 #include "../common/SbPitch.h"
 #include "../common/SoundboardShared.h"   // soundboard : sons décodés partagés avec l'APO (sounds.bin)
+#include "SpectrAPOVersion.h"            // SPECTRAPO_VERSION (généré par CMake)
 #include <initguid.h>
 #include <commctrl.h>
 #include <commdlg.h>
 #include <shlwapi.h>
 #include <shellapi.h>
+#include <winhttp.h>   // vérification des mises à jour (GitHub)
 #include <aclapi.h>
 #include <sddl.h>
 #include <mmreg.h>
@@ -48,6 +50,7 @@ using std::min; using std::max;
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "mfplat.lib")
 #pragma comment(lib, "mfreadwrite.lib")
 #pragma comment(lib, "mfuuid.lib")
@@ -5464,6 +5467,7 @@ static void OnCreate(HWND hwnd)
 #define WM_SHOWME   (WM_APP + 2)
 static HICON g_icon = nullptr;
 static bool  g_quitting = false, g_balloonShown = false;
+static bool  g_balloonIsUpdate = false;   // la bulle affichée est « nouvelle version » (un clic dessus ouvre la page)
 
 static HICON MakeAppIcon()
 {
@@ -5510,6 +5514,7 @@ static void TrayBalloon(HWND h)
     nid.dwInfoFlags = NIIF_INFO;
     StringCchCopyW(nid.szInfoTitle, ARRAYSIZE(nid.szInfoTitle), L"SpectrAPO");
     StringCchCopyW(nid.szInfo, ARRAYSIZE(nid.szInfo), TR(L"Toujours actif en arrière-plan. Clic droit sur l'icône pour quitter."));
+    g_balloonIsUpdate = false;
     Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 static void ShowMain(HWND h)
@@ -5518,6 +5523,194 @@ static void ShowMain(HWND h)
     ShowWindow(h, SW_RESTORE);
     SetForegroundWindow(h);
 }
+// ---------------------------------------------------------------------------
+// Mise à jour : demande à GitHub le numéro de la dernière version publiée.
+// Seulement quand l'utilisateur le demande (menu de l'icône : « Rechercher une mise à jour »), ou au démarrage si
+// « Mise à jour automatique » est cochée (décochée par défaut). Rien n'est téléchargé ni installé : quand une version
+// plus récente existe, la page de la release s'ouvre dans le navigateur. Aucune donnée personnelle n'est envoyée.
+// ---------------------------------------------------------------------------
+#define WM_UPDATERESULT (WM_APP + 42)
+enum { UPD_UPTODATE = 0, UPD_AVAILABLE = 1, UPD_ERROR = 2 };
+static const wchar_t kUpdHost[]    = L"api.github.com";
+static const wchar_t kUpdPath[]    = L"/repos/Kqsper/SpectrAPO/releases/latest";
+static const wchar_t kUpdPageFmt[] = L"https://github.com/Kqsper/SpectrAPO/releases/tag/%s";
+static const wchar_t kUpdRegName[] = L"AutoUpdate";
+static std::atomic<bool> g_updBusy(false);   // une seule vérification à la fois
+static wchar_t g_updTag[40] = L"";           // dernière version trouvée (ex. « v1.0.2 »), caractères validés (chiffres, points, v)
+
+static const wchar_t* AppVersionW()          // version de ce programme (donnée par CMake : SPECTRAPO_VERSION)
+{
+    static wchar_t v[32];
+    if (!v[0]) {
+        const char* s = SPECTRAPO_VERSION;
+        int i = 0;
+        for (; s[i] && i < 31; ++i) v[i] = (wchar_t)(unsigned char)s[i];
+        v[i] = 0;
+    }
+    return v;
+}
+
+static bool ParseVersion(const wchar_t* s, int v[4])   // « v1.2.3 » ou « 1.2.3 » (1 à 4 nombres)
+{
+    v[0] = v[1] = v[2] = v[3] = 0;
+    if (*s == L'v' || *s == L'V') ++s;
+    if (*s < L'0' || *s > L'9') return false;
+    int n = 0;
+    while (*s) {
+        int x = 0, digits = 0;
+        while (*s >= L'0' && *s <= L'9') { x = x * 10 + (*s - L'0'); if (++digits > 6) return false; ++s; }
+        if (digits == 0 || n >= 4) return false;
+        v[n++] = x;
+        if (*s == L'.') ++s;
+        else if (*s) return false;
+    }
+    return true;
+}
+
+static int CmpVersion(const int a[4], const int b[4])
+{
+    for (int i = 0; i < 4; ++i) if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+}
+
+static bool JsonTag(const std::string& j, wchar_t* out, size_t n)   // valeur de "tag_name" dans la réponse de GitHub
+{
+    size_t p = j.find("\"tag_name\"");
+    if (p == std::string::npos) return false;
+    p = j.find(':', p);
+    if (p == std::string::npos) return false;
+    p = j.find('"', p + 1);
+    if (p == std::string::npos) return false;
+    const size_t e = j.find('"', p + 1);
+    if (e == std::string::npos) return false;
+    const std::string t = j.substr(p + 1, e - p - 1);
+    if (t.empty() || t.size() >= n) return false;
+    for (size_t i = 0; i < t.size(); ++i) {
+        const char c = t[i];
+        if (!((c >= '0' && c <= '9') || c == '.' || c == 'v' || c == 'V')) return false;   // jamais d'autre caractère : l'adresse de la page est construite avec
+        out[i] = (wchar_t)c;
+    }
+    out[t.size()] = 0;
+    return true;
+}
+
+static bool HttpGetLatestRelease(std::string& body)   // GET https://api.github.com/repos/Kqsper/SpectrAPO/releases/latest
+{
+    bool ok = false;
+    wchar_t ua[64];
+    StringCchPrintfW(ua, ARRAYSIZE(ua), L"SpectrAPO/%s", AppVersionW());
+    HINTERNET ses = WinHttpOpen(ua, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses) return false;
+    WinHttpSetTimeouts(ses, 8000, 8000, 8000, 8000);
+    HINTERNET con = WinHttpConnect(ses, kUpdHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", kUpdPath, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+    if (req) {
+        static const wchar_t hdr[] = L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
+        if (WinHttpSendRequest(req, hdr, (DWORD)-1, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
+            DWORD code = 0, sz = sizeof(code);
+            if (WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz, WINHTTP_NO_HEADER_INDEX) && code == 200) {
+                ok = true;
+                for (;;) {
+                    DWORD avail = 0;
+                    if (!WinHttpQueryDataAvailable(req, &avail)) { ok = false; break; }
+                    if (avail == 0) break;
+                    if (body.size() + avail > 262144) { ok = false; break; }   // réponse anormalement grande
+                    const size_t old = body.size();
+                    body.resize(old + avail);
+                    DWORD got = 0;
+                    if (!WinHttpReadData(req, &body[old], avail, &got)) { ok = false; break; }
+                    body.resize(old + got);
+                }
+            } else SpectrAPOLog(L"APP", L"Mise à jour : GitHub a répondu %lu", (unsigned long)code);
+        }
+    }
+    if (req) WinHttpCloseHandle(req);
+    if (con) WinHttpCloseHandle(con);
+    WinHttpCloseHandle(ses);
+    return ok;
+}
+
+static void UpdateCheckThread(HWND h, bool manual)
+{
+    std::string body;
+    wchar_t tag[40] = L"";
+    LPARAM res = UPD_ERROR;
+    if (HttpGetLatestRelease(body) && JsonTag(body, tag, ARRAYSIZE(tag))) {
+        int cur[4], last[4];
+        if (ParseVersion(AppVersionW(), cur) && ParseVersion(tag, last)) {
+            res = CmpVersion(cur, last) < 0 ? UPD_AVAILABLE : UPD_UPTODATE;
+            StringCchCopyW(g_updTag, ARRAYSIZE(g_updTag), tag);
+        }
+    }
+    SpectrAPOLog(L"APP", L"Mise à jour : version %s, dernière version publiée %s (résultat %d)", AppVersionW(), tag[0] ? tag : L"?", (int)res);
+    PostMessageW(h, WM_UPDATERESULT, manual ? 1 : 0, res);   // g_updBusy est remis à zéro par le thread principal (UpdateDone)
+}
+
+static void StartUpdateCheck(HWND h, bool manual)
+{
+    if (g_updBusy.exchange(true)) return;   // une vérification est déjà en cours
+    try { std::thread(UpdateCheckThread, h, manual).detach(); } catch (...) { g_updBusy = false; }
+}
+
+static bool AutoUpdateEnabled()
+{
+    DWORD v = 0, cb = sizeof(v), type = 0;
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", 0, KEY_READ, &key) != ERROR_SUCCESS) return false;   // par défaut : désactivée
+    const bool on = RegQueryValueExW(key, kUpdRegName, nullptr, &type, (BYTE*)&v, &cb) == ERROR_SUCCESS && type == REG_DWORD && v != 0;
+    RegCloseKey(key);
+    return on;
+}
+
+static void SetAutoUpdate(bool on)
+{
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr) != ERROR_SUCCESS) return;
+    const DWORD v = on ? 1 : 0;
+    RegSetValueExW(key, kUpdRegName, 0, REG_DWORD, (const BYTE*)&v, sizeof(v));
+    RegCloseKey(key);
+}
+
+static const wchar_t* UpdTagShown() { return (g_updTag[0] == L'v' || g_updTag[0] == L'V') ? g_updTag + 1 : g_updTag; }
+
+static void OpenUpdatePage()
+{
+    wchar_t url[160];
+    StringCchPrintfW(url, ARRAYSIZE(url), kUpdPageFmt, g_updTag);
+    ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+static void TrayUpdateBalloon(HWND h)   // vérification automatique : message discret, un clic sur la bulle ouvre la page
+{
+    NOTIFYICONDATAW nid = { sizeof(nid) };
+    nid.hWnd = h; nid.uID = 1;
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_INFO;
+    StringCchCopyW(nid.szInfoTitle, ARRAYSIZE(nid.szInfoTitle), L"SpectrAPO");
+    StringCchPrintfW(nid.szInfo, ARRAYSIZE(nid.szInfo), TR(L"Version %s disponible. Cliquez ici pour ouvrir la page de téléchargement."), UpdTagShown());
+    g_balloonIsUpdate = true;
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+static void UpdateDone(HWND h, bool manual, int res)   // thread principal : résultat de la vérification
+{
+    g_updBusy = false;
+    wchar_t msg[512];
+    if (res == UPD_AVAILABLE) {
+        if (!manual) { TrayUpdateBalloon(h); return; }
+        StringCchPrintfW(msg, ARRAYSIZE(msg), TR(L"La version %s est disponible (vous avez la version %s).\n\nOuvrir la page de téléchargement ?"), UpdTagShown(), AppVersionW());
+        if (MessageBoxW(nullptr, msg, L"SpectrAPO", MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST) == IDYES) OpenUpdatePage();
+    }
+    else if (manual) {   // à jour / erreur : seulement si l'utilisateur a cliqué (la vérification automatique reste silencieuse)
+        if (res == UPD_UPTODATE) {
+            StringCchPrintfW(msg, ARRAYSIZE(msg), TR(L"SpectrAPO est à jour (version %s)."), AppVersionW());
+            MessageBoxW(nullptr, msg, L"SpectrAPO", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST);
+        } else {
+            MessageBoxW(nullptr, TR(L"Impossible de vérifier les mises à jour (connexion à GitHub impossible)."), L"SpectrAPO", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Lancement au démarrage de Windows
 // SpectrAPO demande les droits administrateur : une entrée « Run » du registre serait ignorée par Windows (UAC).
@@ -5613,6 +5806,8 @@ static void TrayMenu(HWND h)
     std::vector<OwnerItem> items;
     items.push_back({ TR(L"Ouvrir SpectrAPO"), false, false });
     items.push_back({ TR(L"Lancer au démarrage de Windows"), StartupEnabled(), false });
+    items.push_back({ TR(L"Mise à jour automatique"), AutoUpdateEnabled(), false });
+    items.push_back({ TR(L"Rechercher une mise à jour"), false, false });
     items.push_back({ TR(L"Quitter"), false, false });
     POINT pt; GetCursorPos(&pt);
     SetForegroundWindow(h);   // sinon le menu ne se ferme pas quand on clique ailleurs
@@ -5624,7 +5819,14 @@ static void TrayMenu(HWND h)
         if (SetStartup(want)) SetStatus(want ? L"SpectrAPO se lancera au démarrage de Windows." : L"SpectrAPO ne se lancera plus au démarrage de Windows.");
         else SetStatus(L"Impossible de %s le lancement au démarrage de Windows.", want ? L"activer" : L"désactiver");
     }
-    else if (idx == 2) { g_quitting = true; DestroyWindow(h); }
+    else if (idx == 2) {   // « Mise à jour automatique » : vérifie au démarrage (décochée par défaut)
+        bool want = !items[2].checked;
+        SetAutoUpdate(want);
+        SetStatus(want ? L"Mise à jour automatique activée : SpectrAPO vérifiera les nouvelles versions au démarrage." : L"Mise à jour automatique désactivée.");
+        if (want) StartUpdateCheck(h, false);
+    }
+    else if (idx == 3) StartUpdateCheck(h, true);   // « Rechercher une mise à jour »
+    else if (idx == 4) { g_quitting = true; DestroyWindow(h); }
 }
 
 // Fenêtre cachée ou réduite : rend à Windows la mémoire inutilisée (le RAM affiché par le gestionnaire des tâches baisse)
@@ -5637,8 +5839,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (g_msgTaskbar) ChangeWindowMessageFilterEx(h, g_msgTaskbar, MSGFLT_ALLOW, nullptr);   // SpectrAPO est administrateur, l'explorateur non : sans cela le message est bloqué
         OnCreate(h);
         TrayAdd(h);
+        if (AutoUpdateEnabled()) StartUpdateCheck(h, false);   // « Mise à jour automatique » cochée : vérification au démarrage
         return 0;   // le minuteur (20 images/s) ne démarre que quand le panneau de l'égaliseur est ouvert
     case WM_SBREC: SbRecordDone(); return 0;
+    case WM_UPDATERESULT: UpdateDone(h, w != 0, (int)l); return 0;
     case WM_ACTIVATE:   // la fenêtre revient au premier plan : on reprend le suivi du logo Play / Pause si un son joue encore
         if (LOWORD(w) != WA_INACTIVE && SbAnyPlaying()) { SetTimer(h, 3, 100, nullptr); Redraw(); }
         break;
@@ -5665,6 +5869,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_TRAYICON:
         if (LOWORD(l) == WM_LBUTTONUP || LOWORD(l) == WM_LBUTTONDBLCLK) ShowMain(h);
         else if (LOWORD(l) == WM_RBUTTONUP) TrayMenu(h);
+        else if (LOWORD(l) == NIN_BALLOONUSERCLICK && g_balloonIsUpdate && g_updTag[0]) OpenUpdatePage();   // clic sur la bulle « nouvelle version »
         return 0;
     case WM_SHOWME:
         ShowMain(h);

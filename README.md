@@ -72,7 +72,7 @@ Your settings (`HKLM\SOFTWARE\SpectrAPO`, `C:\ProgramData\SpectrAPO`) and the AP
 
 ## Why does it need administrator rights?
 
-An APO is loaded by the Windows audio engine (`audiodg.exe`) so that it can process the microphone for all applications. Registering it requires writing to protected places (`HKLM` registry, `Program Files`) and restarting the audio service, which only administrators can do. SpectrAPO contains no network code; see the privacy policy below.
+An APO is loaded by the Windows audio engine (`audiodg.exe`) so that it can process the microphone for all applications. Registering it requires writing to protected places (`HKLM` registry, `Program Files`) and restarting the audio service, which only administrators can do. SpectrAPO only uses the internet to check for updates, and only when you ask for it; see the privacy policy below.
 
 ## License
 
@@ -100,7 +100,11 @@ Once set up, releases will use free code signing provided by [SignPath.io](https
 
 ### Privacy policy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. SpectrAPO does not contain any network code: it does not collect, send or receive any data, and has no telemetry. Settings, logs and sounds stay on your computer (`HKLM\SOFTWARE\SpectrAPO`, `C:\ProgramData\SpectrAPO`).
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+The only network access in SpectrAPO is the **update check**. It runs when you click **Check for updates** in the menu of the tray icon, or at startup if you turned on **Automatic update** in that same menu (off by default). It sends one HTTPS request to GitHub's public API (`api.github.com`) to read the version number of the latest release. No personal data, identifier or telemetry is sent; as with any web request, GitHub receives your IP address and the user agent `SpectrAPO/<version>`. Nothing is downloaded or installed automatically: when a newer version exists, the release page opens in your browser.
+
+Settings, logs and sounds stay on your computer (`HKLM\SOFTWARE\SpectrAPO`, `C:\ProgramData\SpectrAPO`).
 
 ## Contact
 

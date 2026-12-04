@@ -77,10 +77,16 @@ add_library(noisesuppression SHARED plugins/noisesuppression/noisesuppression.cp
 set_target_properties(noisesuppression PROPERTIES PREFIX "")
 target_link_libraries(noisesuppression PRIVATE rnnoise)
 
+# Version du logiciel (comparée à la dernière release GitHub par « Rechercher une mise à jour »).
+# Le workflow GitHub la remplace par le numéro du tag (v1.0.3 -> 1.0.3) : cmake -DSPECTRAPO_VERSION=1.0.3
+set(SPECTRAPO_VERSION "1.0.2" CACHE STRING "Version de SpectrAPO (x.y.z)")
+configure_file(app/SpectrAPOVersion.h.in ${CMAKE_BINARY_DIR}/generated/SpectrAPOVersion.h @ONLY)
+
 # 11) Application (interface) - demande les droits administrateur
 add_executable(SpectrAPOApp WIN32 app/main.cpp app/app.rc)
+target_include_directories(SpectrAPOApp PRIVATE ${CMAKE_BINARY_DIR}/generated)
 set_target_properties(SpectrAPOApp PROPERTIES OUTPUT_NAME "SpectrAPO")
-target_link_libraries(SpectrAPOApp PRIVATE ole32 advapi32 comctl32 comdlg32 shlwapi user32 gdi32 gdiplus mfplat mfreadwrite mfuuid propsys)   # mf* : décodage des .mp3 de la soundboard
+target_link_libraries(SpectrAPOApp PRIVATE ole32 advapi32 comctl32 comdlg32 shlwapi user32 gdi32 gdiplus mfplat mfreadwrite mfuuid propsys winhttp)   # mf* : décodage des .mp3 de la soundboard
 target_link_options(SpectrAPOApp PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
 
 # Compiler l'application compile aussi l'APO et les plugins : les 13 fichiers sont toujours produits ensemble dans bin/
