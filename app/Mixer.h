@@ -37,6 +37,8 @@ struct MixSess {
     IAudioSessionControl*   ctrl  = nullptr;
     ISimpleAudioVolume*     vol   = nullptr;
     IAudioMeterInformation* meter = nullptr;
+    DWORD        pid = 0;        // (journal de diagnostic uniquement)
+    std::wstring tag;            // nom court de l'application (journal de diagnostic uniquement)
 };
 
 struct MixApp {
@@ -64,6 +66,7 @@ static HWND                g_mixHwnd = nullptr;
 static IAudioEndpointVolume*   g_mixEpv = nullptr;   // volume général de la sortie choisie (carte « Volume Windows »)
 static IAudioMeterInformation* g_mixEpm = nullptr;   // niveau de la sortie (après le volume général)
 static std::set<std::wstring>  g_mixHidden;          // applications masquées (clé = .exe en minuscules), mémorisées dans le registre
+static bool                g_mixDebug = false;       // diagnostic : HKLM\SOFTWARE\SpectrAPO, valeur DWORD « MixerDebug » = 1 -> journal C:\ProgramData\SpectrAPO\spectrapo.log
 static std::atomic<bool>   g_mixPending{ false };   // un WM_MIXCHANGED est déjà en attente (évite d'inonder la fenêtre)
 
 static IMMDeviceEnumerator*  g_mixEnum = nullptr;
@@ -191,6 +194,7 @@ static void MixLoadPrefs()
     wchar_t buf[512];
     DWORD cb = sizeof(buf);
     g_mixDevId.clear();
+    { DWORD dv = 0, dcb = sizeof(dv); g_mixDebug = RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", L"MixerDebug", RRF_RT_REG_DWORD, nullptr, &dv, &dcb) == ERROR_SUCCESS && dv != 0; }
     if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", L"MixerOutput", RRF_RT_REG_SZ, nullptr, buf, &cb) == ERROR_SUCCESS) g_mixDevId = buf;
     g_mixHidden.clear();
     static wchar_t hb[8192];   // applications masquées : clés séparées par « | »
@@ -295,6 +299,10 @@ static void MixClear()
 // cours de glissement (sa valeur affichée n'est pas écrasée), -1 si aucune.
 static void MixReadState(int keepVol)
 {
+    static unsigned dbgTick = 0;
+    const bool dbgNow = g_mixDebug && (++dbgTick % 30) == 0;   // une fois par seconde environ
+    float epRaw = 0.0f;
+    if (dbgNow && g_mixEpm) g_mixEpm->GetPeakValue(&epRaw);
     for (size_t i = 0; i < g_mixApps.size(); ++i) {
         MixApp& a = g_mixApps[i];
         float peak = 0.0f, vmax = 0.0f;
@@ -314,7 +322,14 @@ static void MixReadState(int keepVol)
             float v = 0.0f;
             if (s.vol && SUCCEEDED(s.vol->GetMasterVolume(&v)) && v > vmax) vmax = v;
             // le niveau de la session est mesuré AVANT le volume de la session : on applique le volume pour que la barre baisse avec le curseur
-            if (s.meter && SUCCEEDED(s.meter->GetPeakValue(&p))) { p *= (s.vol ? v : 1.0f); if (p > peak) peak = p; }
+            if (s.meter && SUCCEEDED(s.meter->GetPeakValue(&p))) {
+                if (dbgNow && p > 0.00001f) {
+                    AudioSessionState dst = AudioSessionStateInactive;
+                    if (s.ctrl) s.ctrl->GetState(&dst);
+                    SpectrAPOLog(L"mixer", L"peak %.150s pid=%lu state=%d raw=%.5f vol=%.2f sortie=%.5f", s.tag.c_str(), (unsigned long)s.pid, (int)dst, p, v, epRaw);
+                }
+                p *= (s.vol ? v : 1.0f); if (p > peak) peak = p;
+            }
             BOOL m = FALSE;
             if (!(s.vol && SUCCEEDED(s.vol->GetMute(&m)) && m)) allMuted = false;
         }
@@ -373,9 +388,22 @@ static void MixRefresh()
         c->QueryInterface(__uuidof(IAudioSessionControl2), (void**)&c2);
         DWORD pid = 0;
         bool sys = false;
+        std::wstring dbgIds;
         if (c2) {
             c2->GetProcessId(&pid);
             sys = c2->IsSystemSoundsSession() == S_OK;
+            if (g_mixDebug) {
+                LPWSTR sid = nullptr, iid = nullptr;
+                GUID gp = {};
+                c->GetGroupingParam(&gp);
+                c2->GetSessionIdentifier(&sid);
+                c2->GetSessionInstanceIdentifier(&iid);
+                wchar_t gb[48];
+                StringCchPrintfW(gb, 48, L"{%08lX-%04X-%04X}", (unsigned long)gp.Data1, (unsigned)gp.Data2, (unsigned)gp.Data3);
+                dbgIds = std::wstring(L"single=") + (c2->IsSingleProcess() == S_OK ? L"1" : L"0") + L" group=" + gb + L" id=" + (sid ? sid : L"?") + L" inst=" + (iid ? iid : L"?");
+                if (sid) CoTaskMemFree(sid);
+                if (iid) CoTaskMemFree(iid);
+            }
             c2->Release();
         }
         std::wstring key, name, path;
@@ -394,9 +422,17 @@ static void MixRefresh()
             if (name.empty() || name[0] == L'@') name = key;
         }
 
-        if (g_mixHidden.count(key)) { c->Release(); continue; }   // application masquée : aucune session suivie (pas de compteur, pas de notification, pas de lecture périodique)
+        if (g_mixHidden.count(key)) { c->Release(); continue; }
+        if (g_mixDebug) {   // diagnostic : une ligne par session à chaque reconstruction de la liste
+            std::wstring tg = key;
+            const size_t sl = tg.find_last_of(L"\\/");
+            if (sl != std::wstring::npos) tg = tg.substr(sl + 1);
+            SpectrAPOLog(L"mixer", L"session %.60s pid=%lu state=%d %.380s", tg.c_str(), (unsigned long)pid, (int)st, dbgIds.c_str());
+        }   // application masquée : aucune session suivie (pas de compteur, pas de notification, pas de lecture périodique)
 
         MixSess ms;
+        ms.pid = pid;
+        { std::wstring tg = key; const size_t sl = tg.find_last_of(L"\\/"); ms.tag = sl == std::wstring::npos ? tg : tg.substr(sl + 1); }
         ms.ctrl = c;   // la référence obtenue par GetSession est gardée jusqu'à MixClear
         c->QueryInterface(__uuidof(ISimpleAudioVolume), (void**)&ms.vol);
         c->QueryInterface(__uuidof(IAudioMeterInformation), (void**)&ms.meter);
