@@ -78,9 +78,9 @@ set_target_properties(noisesuppression PROPERTIES PREFIX "")
 target_link_libraries(noisesuppression PRIVATE rnnoise)
 
 # Version du logiciel (comparée à la dernière release GitHub par « Rechercher une mise à jour »).
-# Le workflow GitHub la remplace par le numéro du tag (v1.0.4 -> 1.0.4) : cmake -DSPECTRAPO_RELEASE_VERSION=1.0.4
+# Le workflow GitHub la remplace par le numéro du tag (v1.0.5 -> 1.0.5) : cmake -DSPECTRAPO_RELEASE_VERSION=1.0.5
 # (variable normale, pas du cache : un ancien CMakeCache.txt ne peut plus garder une vieille version et faire croire à une mise à jour)
-set(SPECTRAPO_VERSION "1.0.4")
+set(SPECTRAPO_VERSION "1.0.5")
 if(SPECTRAPO_RELEASE_VERSION)
   set(SPECTRAPO_VERSION "${SPECTRAPO_RELEASE_VERSION}")
 endif()
