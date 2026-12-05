@@ -42,11 +42,15 @@ Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
 
 **And more**
 - **Soundboard**: 10 sounds (.mp3 / .wav, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers. Effects can be applied to the sounds
+
+  <img src="docs/soundboard.png" alt="Soundboard" width="600">
+
 - **Record 5 seconds of your PC's audio** and add it to the soundboard as a new sound
 - **Mixer**: volume, mute and live level for each application, plus the Windows master volume; hide the ones you don't need
-- **VST2 plugins** (64-bit): add your own effects
 
-<img src="docs/soundboard.png" alt="Soundboard" width="600">
+  <img src="docs/mixer.png" alt="Mixer" width="500">
+
+- **VST2 plugins** (64-bit): add your own effects
 
 ## Installation
 
