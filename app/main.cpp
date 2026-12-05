@@ -1854,7 +1854,7 @@ static const int kBaseH = 786;          // hauteur du contenu sans la soundboard
 static const int kClientW = 1176, kClientH = 1016 + kMixShift;   // + la carte Soundboard sous les plugins ajoutés
 static const int kShiftY = 72;          // hauteur de l'en-tête : le contenu est décalé vers le bas, l'en-tête a des coordonnées y négatives      // 2 colonnes « Traitement de la voix » + 1 colonne « Effets » à droite
 static const int kClientWEq = kClientW;      // le panneau de l'égaliseur est maintenant la vue « paramètres » de sa carte : plus d'élargissement           // largeur du contenu quand l'égaliseur est ouvert (panneau à droite)
-static const int kEqOx = 0, kEqT = -22;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
+static const int kEqOx = 198, kEqT = 3;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
 static ULONG_PTR g_gdipToken;
 
 // Positions des éléments : recalculées par Layout() à chaque changement de taille de fenêtre.
@@ -2169,7 +2169,7 @@ static void Layout(float lw, float lh)
     P(kRcRefresh, 660, 64 + mS, 772, 106 + mS);
     // bouton de langue : tout en haut à droite du contenu (à droite du panneau de l'égaliseur quand il est ouvert)
     // en-tête (coordonnées y négatives, au-dessus du contenu) : onglet orange de la langue en haut à droite, bouton retour à gauche
-    P(kRcLang, kClientW - 170, -kShiftY, kClientW, -14);
+    P(kRcLang, kRcSide.left + 10, kRcSide.bottom - 26 - 58, kRcSide.right - 10, kRcSide.bottom - 26);   // en bas de la barre d'onglets
     P(kRcBack, 24, -64, 134, -20);
     // bloc 1 : installer / désinstaller
     P(kRcInstall, 40, 118 + mS, 400, 160 + mS);
@@ -2296,8 +2296,8 @@ static void Layout(float lw, float lh)
         int cur = kEqDivY2 + 8;
         if (g_showCurve) {    // barre « Profil vocal / Profil micro / Correction automatique », puis la courbe (centrée, au-dessus des presets)
             kEqBarY = cur;
-            P(kRcEqVox,  IL,       cur + 20, IL + 112, cur + 54);
-            P(kRcEqProf, IL + 120, cur + 20, IL + 360, cur + 54);
+            P(kRcEqVox,  IL,       cur + 20, IL + 150, cur + 54);
+            P(kRcEqProf, IL + 158, cur + 20, IL + 360, cur + 54);
             kEqVDiv2 = IL + 372;
             const int ax = IL + 388;
             P(kRcAuto,  ax,       cur + 20, ax + 96, cur + 54);
@@ -2306,7 +2306,7 @@ static void Layout(float lw, float lh)
             P(kRcGraph, IL, cur, IR, cur + 196);
             cur += 196 + 10;
         }
-        P(kRcPreset,    IR - 48 - 210, cur, IR - 48, cur + 34);   // liste des presets (à droite)
+        P(kRcPreset,    IR - 48 - 170, cur, IR - 48, cur + 34);   // liste des presets (à droite)
         P(kRcPresetDel, IR - 40,       cur, IR,      cur + 34);   // corbeille : supprime le preset
         cur += 34 + 8;
         P(kRcSliders, IL, cur, IR, cur + 186);
@@ -3627,7 +3627,7 @@ static void DrawTitleWave(Graphics& g)
 static void DrawHeader(Graphics& g)
 {
     const bool det = g_detail >= 0;
-    if (det) Txt(g, TR(kCardTitle[g_detail]), 28, true, cText, RectF(154.0f, -66.0f, 700.0f, 46.0f));
+    if (det && g_detail != 1) Txt(g, TR(kCardTitle[g_detail]), 28, true, cText, RectF(154.0f, -66.0f, 700.0f, 46.0f));   // égaliseur : pas de titre à côté du bouton retour
     else     DrawTitleWave(g);
     {
         const REAL xe = (REAL)(kClientW - 190);
@@ -3646,6 +3646,10 @@ static void DrawHeader(Graphics& g)
         g.DrawLine(&ar, cx - 20.0f, cy, cx - 12.0f, cy - 8.0f);
         g.DrawLine(&ar, cx - 20.0f, cy, cx - 12.0f, cy + 8.0f);
     }
+}
+
+static void DrawLang(Graphics& g)   // bouton de langue : en bas de la barre d'onglets, dessiné après elle
+{
     {   // onglet de la langue
         const bool hot = g_hot == B_LANG, down = hot && g_down == B_LANG;
         const REAL x = (REAL)kRcLang.left, y = (REAL)kRcLang.top, w = (REAL)(kRcLang.right - kRcLang.left), h = (REAL)(kRcLang.bottom - kRcLang.top);
@@ -4200,14 +4204,19 @@ static void DrawEqPanel(Graphics& g)
 
     // Réinitialiser (EQ à zéro) / Enregistrer le preset
     DrawIconBtn(g, B_EQRESET, TR(L"Réinitialiser"), [](Graphics& gg, Pen& p, float cx, float cy) {
-        const float r = 7.5f, a0 = -55.0f, sw = -275.0f;   // un seul arc (sens antihoraire) avec une pointe de flèche ouverte
-        gg.DrawArc(&p, cx - r, cy - r, r * 2.0f, r * 2.0f, a0, sw);
-        const float ae = (a0 + sw) * 0.0174532925f;
-        const float ex = cx + r * cosf(ae), ey = cy + r * sinf(ae);
-        const float dx = sinf(ae), dy = -cosf(ae);   // sens de parcours au bout de l'arc
-        const float c = 0.80f, sn = 0.60f, L = 5.0f;   // pointe à ±37°
-        gg.DrawLine(&p, ex, ey, ex - L * (dx * c - dy * sn), ey - L * (dy * c + dx * sn));
-        gg.DrawLine(&p, ex, ey, ex - L * (dx * c + dy * sn), ey - L * (dy * c - dx * sn));
+        // deux grosses flèches courbes en contour (symbole « actualiser »), la 2e est la 1re tournée de 180°
+        const float rm = 8.0f, hw = 1.8f, hh = 3.7f;
+        auto pt = [&](float r, float deg) { const float a = deg * 0.0174532925f; return PointF(cx + r * cosf(a), cy + r * sinf(a)); };
+        for (int k = 0; k < 2; ++k) {
+            const float o = 180.0f * (float)k;
+            std::vector<PointF> v;
+            for (float d = -25.0f; d >= -150.0f; d -= 5.0f) v.push_back(pt(rm + hw, d + o));   // bord extérieur
+            v.push_back(pt(rm + hh, -150.0f + o));
+            v.push_back(pt(rm, -180.0f + o));                                                   // pointe
+            v.push_back(pt(rm - hh, -150.0f + o));
+            for (float d = -150.0f; d <= -25.0f; d += 5.0f) v.push_back(pt(rm - hw, d + o));   // bord intérieur
+            gg.DrawPolygon(&p, v.data(), (INT)v.size());
+        }
     });
     DrawIconBtn(g, B_PRESETSAVE, TR(L"Enregistrer le preset"), [](Graphics& gg, Pen& p, float cx, float cy) {
         GraphicsPath path; RoundPath(path, RectF(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f), 2.5f);   // disquette
@@ -4757,6 +4766,7 @@ static void PaintAll(Graphics& g)
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
     DrawHeader(g);
     DrawSidebar(g);
+    DrawLang(g);
 
     static const int kMicCards[6] = { 0, 1, 6, 5, 8, 7 };   // Gain, Égaliseur, Compresseur / De-esser, Suppression du bruit, Noise Gate
     static const int kFxCards[5]  = { 4, 3, 2, 9, 10 };      // Pitch, Delay, Reverb / Mégaphone, Vibrato
@@ -5532,7 +5542,7 @@ static void PickLanguage()
     std::vector<OwnerItem> items;
     const int cur = SpectrLangGet();
     for (int k = 0; k < SPL_COUNT; ++k) items.push_back({ kSpectrLangNames[k], k == cur, false });
-    POINT pt = { (LONG)(g_ox + kSideW * g_s + kRcLang.left * g_s), (LONG)(g_oy + ((kRcLang.bottom + kShiftY) * g_s) + 4) };
+    POINT pt = { (LONG)(g_ox + (kSideW + kRcLang.left) * g_s), (LONG)(g_oy + ((kRcLang.top + kShiftY) * g_s) + 4) };
     ClientToScreen(g_hwnd, &pt);
     int idx = ShowDarkMenu(items, pt);
     if (idx < 0 || idx >= SPL_COUNT || idx == cur) return;
