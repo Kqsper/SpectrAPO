@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎙️ SpectrAPO
+# SpectrAPO
 
 **Real-time microphone processing for Windows: noise suppression, EQ, compressor, effects and a soundboard, applied system-wide before Discord, OBS or any app hears your voice.**
 
@@ -19,8 +19,10 @@
 
 SpectrAPO is a Windows **Audio Processing Object (APO)**, a component loaded by the Windows audio engine into your microphone's signal chain. Your voice is processed **before** it reaches any application, so there is **nothing to configure in Discord, OBS, Teams, games...** and no virtual microphone to select.
 
+SpectrAPO also includes a **Soundboard**, and an **audio Mixer** to control the volume, mute and live level of your microphone and of each application.
+
 ```
-Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
+Microphone > Windows audio engine > [ SpectrAPO ] > Discord / Games / ...
 ```
 
 <img src="docs/interface.png" alt="SpectrAPO interface" width="700">
@@ -32,6 +34,7 @@ Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
 - **Noise gate** with hysteresis and look-ahead
 - **20-band equalizer** (linear-phase FIR) with live voice analysis, target curves and **Auto-EQ**
 - **Compressor**, **De-esser** (split-band) and **Gain**
+- **VST2 plugins** (64-bit): add your own effects
 
 <img src="docs/equalizer.png" alt="Equalizer" width="500">
 
@@ -46,11 +49,9 @@ Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
   <img src="docs/soundboard.png" alt="Soundboard" width="600">
 
 - **Record 5 seconds of your PC's audio** and add it to the soundboard as a new sound
-- **Mixer**: volume, mute and live level for each application, plus the Windows master volume; hide the ones you don't need
+- **Mixer**: volume, mute and live level for each application; hide the ones you don't need
 
   <img src="docs/mixer.png" alt="Mixer" width="500">
-
-- **VST2 plugins** (64-bit): add your own effects
 
 ## Installation
 
@@ -116,3 +117,5 @@ Settings, logs and sounds stay on your computer (`HKLM\SOFTWARE\SpectrAPO`, `C:\
 ## Contact
 
 Suggestions, ideas or feedback? Send me a DM on Discord: **Kaspeerrrr**
+
+I hope this software will be useful to you.
