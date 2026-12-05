@@ -2076,7 +2076,7 @@ static const ParDesc kParGain[] = { { 0, L"Gain", -20.0f, 20.0f, 0.5f, 0.0f, F_D
 static const ParDesc kParRev[]  = { { 0, L"Mix", 0, 100, 1, 35, F_PCT }, { 1, L"Taille", 0, 100, 1, 50, F_PCT }, { 2, L"Amortissement", 0, 100, 1, 10, F_PCT }, { 3, L"Pré-délai", 0, 100, 1, 0, F_MS } };
 static const ParDesc kParDel[]  = { { 0, L"Mix", 0, 100, 1, 25, F_PCT }, { 1, L"Temps", 20, 1000, 1, 230, F_MS }, { 2, L"Répétitions", 0, 90, 1, 35, F_PCT }, { 3, L"Amortissement", 0, 100, 1, 40, F_PCT } };
 static const ParDesc kParPit[]  = { { 0, L"Voix grave", 0, 100, 1, 50, F_STLOW }, { 1, L"Voix aiguë", 0, 100, 1, 50, F_STHIGH } };
-static const ParDesc kParDes[]  = { { 0, L"Seuil", -70, -10, 1, -40, F_DB }, { 1, L"Fréquence de coupure", 4000, 10000, 100, 5000, F_KHZ }, { 2, L"Réduction max", 0, 24, 1, 16, F_DB } };
+static const ParDesc kParDes[]  = { { 0, L"Seuil", -70, -10, 1, -40, F_DB }, { 1, L"Fréquence de coupure", 4000, 10000, 100, 5000, F_KHZ }, { 2, L"Réduction max", 0, 12, 1, 8, F_DB } };   // 100 % du curseur = 12 dB
 static const ParDesc kParComp[] = { { 0, L"Seuil", COMP_THR_MIN, COMP_THR_MAX, 1, COMP_DEF_THR, F_DB }, { 1, L"Ratio", COMP_RATIO_MIN, COMP_RATIO_MAX, 0.5f, COMP_DEF_RATIO, F_RATIO },
                                     { 2, L"Attaque", COMP_ATT_MIN, COMP_ATT_MAX, 1, COMP_DEF_ATT, F_MS }, { 3, L"Relâchement", COMP_REL_MIN, COMP_REL_MAX, 5, COMP_DEF_REL, F_MS },
                                     { 4, L"Gain de sortie", COMP_MK_MIN, COMP_MK_MAX, 0.5f, COMP_DEF_MK, F_PLUSDB1 } };
@@ -3889,13 +3889,13 @@ static float DesSibDb(float khz)   // spectre d'un « s » : peu de graves, une 
 static void DrawDesGraph(Graphics& g)
 {
     const float thr = ParVal(5, kParDes[0]), fc = ParVal(5, kParDes[1]) / 1000.0f, maxRed = std::min(30.0f, ParVal(5, kParDes[2]));
-    const float x0 = (float)kRcDDef.left, w = (float)(kRcDDef.right - kRcDDef.left);
-    const float y0 = (float)kRcDDef.bottom + 16.0f, yEnd = (float)kBaseH - 16.0f;
+    const float x0 = (float)kRcPar[2].left, w = (float)(kRcPar[2].right - kRcPar[2].left);   // même largeur que la carte « Réduction max »
+    const float y0 = (float)kRcPar[2].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;           // juste en dessous de cette carte
     const float h = std::min(320.0f, yEnd - y0);
     if (h < 150.0f) return;
     const RectF rc(x0, y0, w, h);
     float L, T, R, B;
-    GraphPanel(g, rc, TR(L"Le de-esser en action (moment d'un « s »)"));
+    GraphPanel(g, rc, L"");
     GraphPlotRect(rc, &L, &T, &R, &B);
     const float yLo = -80.0f, yHi = 0.0f, fMax = 12.0f;
     GraphGrid(g, L, T, R, B, 0, fMax, 2, yLo, yHi, 20, TR(L"Fréquence (kHz)"), TR(L"Niveau (dB)"));
@@ -6308,6 +6308,7 @@ static void OnCreate(HWND hwnd)
                 if (sl >= 0 && sl < g_desSlot && (target < 0 || sl < target)) target = sl;
             if (target >= 0) { MoveSlot(g_desSlot, target); RefreshList(); }
         }
+        if (g_desSlot >= 0 && g_sh->slots[g_desSlot].params[2] > 12.0f) g_sh->slots[g_desSlot].params[2] = 12.0f;   // « Réduction max » : 12 dB au maximum
         if (g_desSlot >= 0) g_sh->slots[g_desSlot].params[3] = 0.0f;   // l'écoute de la bande n'est jamais gardée
         if (g_desSlot >= 0) g_sh->slots[g_desSlot].params[4] = 0.0f;   // fenêtre fermée : pas de mesure
     }
