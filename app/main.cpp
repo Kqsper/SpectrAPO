@@ -13,6 +13,7 @@
 #include "../common/SbPitch.h"
 #include "../common/SoundboardShared.h"   // soundboard : sons décodés partagés avec l'APO (sounds.bin)
 #include "SpectrAPOVersion.h"            // SPECTRAPO_VERSION (généré par CMake)
+#include "Logos.h"                       // logos PNG intégrés : titre « SpectrAPO » (en-tête) et onde (barre d'onglets)
 #include <initguid.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -3567,64 +3568,41 @@ static void DrawParCard(Graphics& g, int k, int i, const ParDesc& d)
     g.FillEllipse(&kb, kx - 10.0f, cy - 10.0f, 20.0f, 20.0f);
 }
 
+// Logo PNG intégré (fond transparent) -> Bitmap GDI+ autonome (copie en mémoire, le flux n'est pas conservé)
+static Bitmap* LoadPngLogo(const unsigned char* data, size_t n)
+{
+    IStream* st = SHCreateMemStream(data, (UINT)n);
+    if (!st) return nullptr;
+    Bitmap* src = Bitmap::FromStream(st);
+    Bitmap* out = nullptr;
+    if (src && src->GetLastStatus() == Ok) {
+        out = new Bitmap((INT)src->GetWidth(), (INT)src->GetHeight(), PixelFormat32bppPARGB);
+        Graphics gg(out);
+        gg.SetCompositingMode(CompositingModeSourceCopy);
+        gg.DrawImage(src, 0, 0, (INT)src->GetWidth(), (INT)src->GetHeight());
+    }
+    delete src;
+    st->Release();
+    return out;
+}
+static void DrawLogoImage(Graphics& g, Bitmap* bmp, const RectF& dst)
+{
+    if (!bmp) return;
+    GraphicsState gs = g.Save();
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    ImageAttributes ia; ia.SetWrapMode(WrapModeTileFlipXY);
+    g.DrawImage(bmp, dst, 0.0f, 0.0f, (REAL)bmp->GetWidth(), (REAL)bmp->GetHeight(), UnitPixel, &ia);
+    g.Restore(gs);
+}
+
 // En-tête : titre, trait fin avec segment blanc, bouton retour (vue paramètres) et onglet orange de la langue (coin haut droit)
-// Titre « SpectrAPO » : le « O » est un anneau dont le trait se prolonge en courbe audio (onde qui s'atténue vers la droite).
+// Titre « SpectrAPO » : image fournie (le « S » et le « O » se prolongent en onde audio).
 static void DrawTitleWave(Graphics& g)
 {
-    const float px = 28.0f;
-    const Font* f = CachedFont(px, false);   // graisse normale : lettres plus fines
-    StringFormat sf(StringFormat::GenericTypographic());
-    sf.SetLineAlignment(StringAlignmentCenter);
-    SolidBrush br(cText);
-    const float x0 = 28.0f, top = -66.0f, hh = 46.0f;
-    const float sp = 1.8f;                    // espacement ajouté entre les lettres (px)
-    const wchar_t* word = L"SpectrAP";
-    const int nl = 8;
-    for (int i = 0; i < nl; ++i) {            // une lettre à la fois : la position suit la mesure du début du mot (crénage conservé) + l'espacement
-        const std::wstring pre(word, (size_t)i);
-        const float xi = i ? TextW(g, pre.c_str(), px, false) : 0.0f;
-        g.DrawString(word + i, 1, f, RectF(x0 + xi + sp * i, top, 60.0f, hh), &sf, &br);
-    }
-    const float w = TextW(g, word, px, false) + sp * (nl - 1);
-    // position verticale des majuscules (d'après les métriques de la police)
-    float capMid = top + hh * 0.5f + 1.0f;
-    {
-        FontFamily fam;
-        if (f->GetFamily(&fam) == Ok) {
-            const int st = f->GetStyle();
-            const float em = (float)fam.GetEmHeight(st);
-            const float asc = fam.GetCellAscent(st) / em * px, dsc = fam.GetCellDescent(st) / em * px;
-            const float baseline = top + hh * 0.5f - (asc + dsc) * 0.5f + asc;
-            capMid = baseline - 0.35f * px;
-        }
-    }
-    const float sw = 2.8f, r = 9.2f;
-    const float cx = x0 + w + 2.5f + r + sw * 0.5f, cy = capMid;
-    Pen pen(cText, sw);
-    pen.SetStartCap(LineCapRound); pen.SetEndCap(LineCapRound); pen.SetLineJoin(LineJoinRound);
-    // Un seul trait continu : le « O » part du bas de l'anneau, fait un tour complet (sens anti-horaire),
-    // revient en bas puis repart tangentiellement vers la droite en onde qui s'amplifie puis s'éteint.
-    // Pas de raccord ni de coin : la tangente est horizontale au point de jonction.
-    const float PI = 3.14159265f;
-    const int NC = 90, NW = 90;
-    PointF pts[NC + NW + 1];
-    for (int i = 0; i <= NC; ++i) {
-        const float a = 0.5f * PI - 2.0f * PI * (float)i / (float)NC;      // départ en bas (y vers le bas), on monte par la droite
-        pts[i] = PointF(cx + r * cosf(a), cy + r * sinf(a));
-    }
-    const float yb = cy + r;                    // point de jonction : bas de l'anneau
-    const float xs = cx;
-    const float L = 96.0f, A = 10.5f;
-    for (int i = 1; i <= NW; ++i) {
-        const float t = (float)i / (float)NW;
-        const float k = std::min(1.0f, t / 0.28f);
-        const float sm = k * k * (3.0f - 2.0f * k);                         // 0 -> 1, pente nulle aux deux bouts
-        const float base = yb + (cy - yb) * sm;                              // l'axe de l'onde remonte à mi-hauteur des capitales
-        const float ramp = std::min(1.0f, t / 0.22f);
-        const float env = ramp * ramp * (3.0f - 2.0f * ramp) * (1.0f - 0.35f * t) * sinf(PI * std::min(1.0f, (1.0f - t) / 0.22f + 0.0f) * 0.5f);
-        pts[NC + i] = PointF(xs + L * t, base - A * env * sinf(2.0f * PI * 2.5f * t));
-    }
-    g.DrawLines(&pen, pts, NC + NW + 1);
+    static Bitmap* bmp = LoadPngLogo(kLogoTitlePng, sizeof(kLogoTitlePng));
+    const float h = 52.0f, w = h * (float)kLogoTitleW / (float)kLogoTitleH;
+    DrawLogoImage(g, bmp, RectF(24.0f, -68.0f, w, h));
 }
 
 static void DrawHeader(Graphics& g)
@@ -4364,11 +4342,10 @@ static void DrawSidebar(Graphics& g)
         Pen bd(Color(34, 255, 255, 255), 1.0f);
         g.DrawPath(&bd, &bp);
     }
-    {   // logo : une onde
-        static const float hs[9] = { 10, 20, 32, 18, 40, 24, 34, 16, 8 };
-        Pen lp(cYellow, 4.0f); lp.SetStartCap(LineCapRound); lp.SetEndCap(LineCapRound);
-        const float x0 = pr.X + 30.0f, cy = pr.Y + 46.0f;
-        for (int i = 0; i < 9; ++i) g.DrawLine(&lp, x0 + i * 8.0f, cy - hs[i] * 0.5f, x0 + i * 8.0f, cy + hs[i] * 0.5f);
+    {   // logo : l'onde fournie, centrée en haut de la carte des onglets
+        static Bitmap* bmp = LoadPngLogo(kLogoWavePng, sizeof(kLogoWavePng));
+        const float w = 140.0f, h = w * (float)kLogoWaveH / (float)kLogoWaveW;
+        DrawLogoImage(g, bmp, RectF(pr.X + (pr.Width - w) * 0.5f, pr.Y + 46.0f - h * 0.5f, w, h));
     }
     static const wchar_t* const kTabNames[4] = { L"Micro", L"Mixeur", L"Effets", L"Soundboard" };
     for (int t = 0; t < 4; ++t) {
