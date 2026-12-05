@@ -1854,7 +1854,7 @@ static const int kBaseH = 786;          // hauteur du contenu sans la soundboard
 static const int kClientW = 1176, kClientH = 1016 + kMixShift;   // + la carte Soundboard sous les plugins ajoutés
 static const int kShiftY = 72;          // hauteur de l'en-tête : le contenu est décalé vers le bas, l'en-tête a des coordonnées y négatives      // 2 colonnes « Traitement de la voix » + 1 colonne « Effets » à droite
 static const int kClientWEq = kClientW;      // le panneau de l'égaliseur est maintenant la vue « paramètres » de sa carte : plus d'élargissement           // largeur du contenu quand l'égaliseur est ouvert (panneau à droite)
-static const int kEqOx = 198, kEqT = 3;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
+static const int kEqOx = 0, kEqT = 3;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
 static ULONG_PTR g_gdipToken;
 
 // Positions des éléments : recalculées par Layout() à chaque changement de taille de fenêtre.
@@ -2273,7 +2273,7 @@ static void Layout(float lw, float lh)
     //   [courbe affichée : profils + Correction automatique, puis la courbe] / presets / curseurs / Réinitialiser + Enregistrer
     {
         const int ox = kEqOx, T = kEqT;
-        const int PL = 24 + ox, PR = 756 + ox, IL = PL + 16, IR = PR - 16;   // carte et marges intérieures
+        const int PL = 24 + ox, PR = kClientW - 24 + ox, IL = PL + 16, IR = PR - 16;   // carte et marges intérieures
         P(kRcEqVox, 0, 0, 0, 0); P(kRcEqProf, 0, 0, 0, 0); P(kRcEqStr, 0, 0, 0, 0); P(kRcEqInfo, 0, 0, 0, 0);
         P(kRcAuto, 0, 0, 0, 0); P(kRcEqForget, 0, 0, 0, 0); P(kRcGraph, 0, 0, 0, 0);
         kEqVDiv1 = kEqVDiv2 = -1;
@@ -3633,8 +3633,6 @@ static void DrawHeader(Graphics& g)
         const REAL xe = (REAL)(kClientW - 190);
         Pen thin(Color(55, 255, 255, 255), 2.0f);
         g.DrawLine(&thin, 24.0f, -10.0f, xe, -10.0f);
-        Pen seg(Color(255, 255, 255, 255), 3.0f);
-        g.DrawLine(&seg, xe - 48.0f, -10.0f, xe, -10.0f);
     }
     if (det) {
         const bool hot = g_hot == B_BACK;
@@ -4217,13 +4215,13 @@ static void DrawEqPanel(Graphics& g)
             for (float d = -150.0f; d <= -25.0f; d += 5.0f) v.push_back(pt(rm - hw, d + o));   // bord intérieur
             gg.DrawPolygon(&p, v.data(), (INT)v.size());
         }
-    });
+    }, true);
     DrawIconBtn(g, B_PRESETSAVE, TR(L"Enregistrer le preset"), [](Graphics& gg, Pen& p, float cx, float cy) {
         GraphicsPath path; RoundPath(path, RectF(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f), 2.5f);   // disquette
         gg.DrawPath(&p, &path);
         gg.DrawRectangle(&p, cx - 4.5f, cy - 8.0f, 9.0f, 5.0f);
         gg.DrawRectangle(&p, cx - 5.0f, cy + 1.0f, 10.0f, 7.0f);
-    });
+    }, true);
 }
 
 static std::wstring HotkeyText(UINT mods, UINT vk);
@@ -4762,6 +4760,11 @@ static void DrawSoundboard(Graphics& g)
 
 static void PaintAll(Graphics& g)
 {
+    {   // paramètres de l'égaliseur : pas de « SpectrAPO » dans la barre de titre
+        static int s_cap = -1;
+        const int want = (g_detail == 1) ? 0 : 1;
+        if (g_hwnd && want != s_cap) { s_cap = want; SetWindowTextW(g_hwnd, want ? L"SpectrAPO" : L""); }
+    }
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
     DrawHeader(g);
