@@ -1854,7 +1854,7 @@ static const int kBaseH = 786;          // hauteur du contenu sans la soundboard
 static const int kClientW = 1176, kClientH = 1016 + kMixShift;   // + la carte Soundboard sous les plugins ajoutés
 static const int kShiftY = 72;          // hauteur de l'en-tête : le contenu est décalé vers le bas, l'en-tête a des coordonnées y négatives      // 2 colonnes « Traitement de la voix » + 1 colonne « Effets » à droite
 static const int kClientWEq = kClientW;      // le panneau de l'égaliseur est maintenant la vue « paramètres » de sa carte : plus d'élargissement           // largeur du contenu quand l'égaliseur est ouvert (panneau à droite)
-static const int kEqOx = 0, kEqT = 28;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
+static const int kEqOx = 0, kEqT = -22;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
 static ULONG_PTR g_gdipToken;
 
 // Positions des éléments : recalculées par Layout() à chaque changement de taille de fenêtre.
@@ -4073,7 +4073,7 @@ static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text, bool compac
     const RECT& r = *BtnRect(id);
     DrawBtn(g, id, L"", 0);
     const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
-    Txt(g, text, compact ? 12.0f : 13.0f, !compact, tc, RectF((REAL)r.left + 14, (REAL)r.top, (REAL)(r.right - r.left - 40), (REAL)(r.bottom - r.top)));
+    Txt(g, text, compact ? 11.0f : 13.0f, false, tc, RectF((REAL)r.left + 14, (REAL)r.top, (REAL)(r.right - r.left - 40), (REAL)(r.bottom - r.top)));
     const float cx = (float)r.right - 20.0f, cy = (float)(r.top + r.bottom) * 0.5f;
     PointF tri[3] = { PointF(cx - 5.5f, cy - 3.0f), PointF(cx + 5.5f, cy - 3.0f), PointF(cx, cy + 4.0f) };
     SolidBrush b(tc);
@@ -4145,7 +4145,7 @@ static void DrawEqPanel(Graphics& g)
         else         StringCchPrintfW(info, 96, TR(L"Voix analysée : %d s"), (int)(fr * EQ_FRAME_SEC));
         Txt(g, info, 13, false, Color(255, 138, 145, 160), RectF((REAL)kRcEqInfo.left + 16.0f, (REAL)kRcEqInfo.top, (REAL)(kRcEqInfo.right - kRcEqInfo.left - 16), (REAL)(kRcEqInfo.bottom - kRcEqInfo.top)));
         DrawBtn(g, B_EQFORGET, L"", 0);
-        Txt(g, TR(L"Oublier voix"), 12, false, IsEnabled(B_EQFORGET) ? cText : Color(120, 255, 255, 255), RF(kRcEqForget), StringAlignmentCenter);
+        Txt(g, TR(L"Oublier voix"), 11, false, IsEnabled(B_EQFORGET) ? cText : Color(120, 255, 255, 255), RF(kRcEqForget), StringAlignmentCenter);
 
         // barre au-dessus de la courbe : profil vocal, profil micro, correction automatique
         Txt(g, TR(L"Profil vocal"), 12, false, cMuted, RectF((REAL)kRcEqVox.left, (REAL)kEqBarY, 160.0f, 20.0f));
@@ -4200,17 +4200,14 @@ static void DrawEqPanel(Graphics& g)
 
     // Réinitialiser (EQ à zéro) / Enregistrer le preset
     DrawIconBtn(g, B_EQRESET, TR(L"Réinitialiser"), [](Graphics& gg, Pen& p, float cx, float cy) {
-        Color col; p.GetColor(&col);
-        SolidBrush br(col);
-        const float r = 7.5f;
-        for (int k = 0; k < 2; ++k) {   // deux flèches courbes qui se suivent (symbole « actualiser »)
-            const float a0 = 205.0f + 180.0f * (float)k, sw = 120.0f, ae = (a0 + sw) * 0.0174532925f;
-            gg.DrawArc(&p, cx - r, cy - r, r * 2.0f, r * 2.0f, a0, sw);
-            const float ex = cx + r * cosf(ae), ey = cy + r * sinf(ae);   // bout de l'arc
-            const float tx = -sinf(ae), ty = cosf(ae), nx = cosf(ae), ny = sinf(ae);   // sens de rotation / rayon
-            PointF tri[3] = { PointF(ex + tx * 5.5f, ey + ty * 5.5f), PointF(ex + nx * 4.2f, ey + ny * 4.2f), PointF(ex - nx * 4.2f, ey - ny * 4.2f) };
-            gg.FillPolygon(&br, tri, 3);
-        }
+        const float r = 7.5f, a0 = -55.0f, sw = -275.0f;   // un seul arc (sens antihoraire) avec une pointe de flèche ouverte
+        gg.DrawArc(&p, cx - r, cy - r, r * 2.0f, r * 2.0f, a0, sw);
+        const float ae = (a0 + sw) * 0.0174532925f;
+        const float ex = cx + r * cosf(ae), ey = cy + r * sinf(ae);
+        const float dx = sinf(ae), dy = -cosf(ae);   // sens de parcours au bout de l'arc
+        const float c = 0.80f, sn = 0.60f, L = 5.0f;   // pointe à ±37°
+        gg.DrawLine(&p, ex, ey, ex - L * (dx * c - dy * sn), ey - L * (dy * c + dx * sn));
+        gg.DrawLine(&p, ex, ey, ex - L * (dx * c + dy * sn), ey - L * (dy * c - dx * sn));
     });
     DrawIconBtn(g, B_PRESETSAVE, TR(L"Enregistrer le preset"), [](Graphics& gg, Pen& p, float cx, float cy) {
         GraphicsPath path; RoundPath(path, RectF(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f), 2.5f);   // disquette
