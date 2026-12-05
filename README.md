@@ -2,7 +2,7 @@
 
 # SpectrAPO
 
-**Real-time microphone processing for Windows: noise suppression, EQ, compressor, effects and a soundboard, applied system-wide before Discord, OBS or any app hears your voice.**
+**Real-time microphone processing for Windows, applied system-wide before any app hears your voice. Includes noise suppression, a 20-band EQ, effects, a soundboard and an audio mixer.**
 
 [![Build](https://github.com/Kqsper/SpectrAPO/actions/workflows/build.yml/badge.svg)](https://github.com/Kqsper/SpectrAPO/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
