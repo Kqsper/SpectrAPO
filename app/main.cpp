@@ -2411,12 +2411,29 @@ static const int kMixTop = 66, kMixCardW = 126, kMixPitch = 140, kMixVis = 8, kM
 
 static RECT MixDevRect() { RECT r = { 24, 10, 544, 48 }; return r; }                 // carte « Sortie audio » (courte)
 static RECT MixHiddenRect() { RECT r = { 560, 10, 800, 48 }; return r; }             // bouton « Applications masquées » (à droite, avec un espace)
+// Carte « Micro » : toujours la première, à gauche, fixe (elle ne défile pas) ; un peu plus d'espace la sépare des cartes des applications.
+static const int kMixMicGap = 24;
+static bool MixHasMic() { return !g_mixApps.empty() && g_mixApps[0].mic; }
+static int  MixPinned() { return MixHasMic() ? 1 : 0; }                                   // nombre de cartes fixes (micro)
+static int  MixShown()                                                                     // nombre d'emplacements affichés (micro compris)
+{
+    const int m = MixPinned(), n = (int)MixVisible().size();
+    return m + std::max(0, std::min(n - m, kMixVis - m));
+}
+static int  MixSlotApp(int v)                                                              // index (dans g_mixApps) de la carte de l'emplacement v, -1 si aucun
+{
+    const std::vector<int> vl = MixVisible();
+    const int k = v < MixPinned() ? v : v + g_mixScroll;
+    return k >= 0 && k < (int)vl.size() ? vl[k] : -1;
+}
 static RECT MixCardRect(int vis)
 {
     // les cartes sont toujours centrées dans le logiciel (recentrées automatiquement quand une application apparaît ou disparaît)
-    const int shown = std::max(1, std::min((int)MixVisible().size(), kMixVis));
-    const int total = shown * kMixPitch - (kMixPitch - kMixCardW);
-    RECT r; r.left = 24 + (1128 - total) / 2 + vis * kMixPitch; r.top = kMixTop; r.right = r.left + kMixCardW; r.bottom = r.top + kMixCardH; return r;
+    const int shown = std::max(1, MixShown());
+    const int gap = (MixHasMic() && shown > 1) ? kMixMicGap : 0;
+    const int total = shown * kMixPitch - (kMixPitch - kMixCardW) + gap;
+    RECT r; r.left = 24 + (1128 - total) / 2 + vis * kMixPitch + ((MixHasMic() && vis >= 1) ? kMixMicGap : 0);
+    r.top = kMixTop; r.right = r.left + kMixCardW; r.bottom = r.top + kMixCardH; return r;
 }
 static int  MixTrackTop(const RECT& c) { return c.top + 146; }       // haut de la course du curseur vertical (100 %)
 static int  MixTrackBot(const RECT& c) { return c.bottom - 136; }    // bas de la course (0 %)
@@ -2425,8 +2442,8 @@ static RECT MixMuteRect(const RECT& c)   { const int cx = (c.left + c.right) / 2
 static RECT MixSliderRect(const RECT& c) { const int cx = (c.left + c.right) / 2; RECT r = { cx - 28, MixTrackTop(c) - 14, cx + 28, MixTrackBot(c) + 14 }; return r; }
 static void MixClampScroll()
 {
-    const int n = (int)MixVisible().size();
-    g_mixScroll = std::max(0, std::min(g_mixScroll, std::max(0, n - kMixVis)));
+    const int n = (int)MixVisible().size() - MixPinned();   // cartes qui défilent (le micro, fixe, n'en fait pas partie)
+    g_mixScroll = std::max(0, std::min(g_mixScroll, std::max(0, n - (kMixVis - MixPinned()))));
 }
 // Élément sous le curseur de la souris quand l'onglet « Mixeur » est affiché
 static int MixHit(int x, int y)
@@ -2434,12 +2451,12 @@ static int MixHit(int x, int y)
     if (PtIn(MixDevRect(), x, y)) return B_MIXDEV;
     if (PtIn(MixHiddenRect(), x, y)) return B_MIXHID;
     MixClampScroll();
-    const std::vector<int> vl = MixVisible();
-    const int vis = std::min((int)vl.size(), kMixVis);
+    const int vis = MixShown();
     for (int v = 0; v < vis; ++v) {
         const RECT c = MixCardRect(v);
-        const int i = vl[g_mixScroll + v];
-        if (PtIn(MixHideRect(c), x, y)) return B_MIX + 4 * i + 2;
+        const int i = MixSlotApp(v);
+        if (i < 0) continue;
+        if (!g_mixApps[i].mic && PtIn(MixHideRect(c), x, y)) return B_MIX + 4 * i + 2;
         if (PtIn(MixMuteRect(c), x, y)) return B_MIX + 4 * i;
         if (PtIn(MixSliderRect(c), x, y)) return B_MIX + 4 * i + 1;
     }
@@ -2452,7 +2469,7 @@ static void MixVolFromPy(int i, int py)
     ToLogical(0, py, &lx, &ly);
     int pos = 0;
     { const std::vector<int> vl = MixVisible(); for (int k = 0; k < (int)vl.size(); ++k) if (vl[k] == i) { pos = k; break; } }
-    const int vis = std::max(0, std::min(kMixVis - 1, pos - g_mixScroll));
+    const int vis = (i >= 0 && i < (int)g_mixApps.size() && g_mixApps[i].mic) ? 0 : std::max(MixPinned(), std::min(kMixVis - 1, pos - g_mixScroll));
     const RECT c = MixCardRect(vis);
     const float y0 = (float)MixTrackTop(c), y1 = (float)MixTrackBot(c);
     const int pct = (int)floorf((y1 - (float)ly) / (y1 - y0) * 100.0f + 0.5f);
@@ -2472,15 +2489,19 @@ static void MixWheel(int wid, int delta)
 }
 // Le minuteur des niveaux ne tourne que si le panneau est déplié ET la fenêtre visible (pas réduite dans la zone de notification)
 static void MixFreeIcons();
+static void UpdateEqTimer();
 static void UpdateMixTimer()
 {
     // Le mixeur (COM, notifications, compteurs, icônes, minuteurs) n'existe QUE tant que l'onglet « Mixeur » est affiché et la fenêtre visible :
     // dès qu'on change d'onglet, qu'on ouvre un plugin, qu'on réduit la fenêtre ou qu'on la cache, tout est arrêté et libéré.
     const bool need = g_mixOpen && g_detail < 0 && g_hwnd && IsWindowVisible(g_hwnd) && !IsIconic(g_hwnd);
     if (g_hwnd && need != g_mixTimerOn) {
-        if (need) { MixStart(g_hwnd); MixClampScroll(); SetTimer(g_hwnd, 5, 33, nullptr); }
-        else { KillTimer(g_hwnd, 5); KillTimer(g_hwnd, 6); MixStop(); MixFreeIcons(); }
+        if (need) {
+            g_mixMicGuid = (g_micSel >= 0 && g_micSel < (int)g_devGuids.size()) ? g_devGuids[g_micSel] : std::wstring();   // carte « Micro » : le micro choisi dans SpectrAPO
+            MixStart(g_hwnd); MixClampScroll(); SetTimer(g_hwnd, 5, 33, nullptr);
+        } else { KillTimer(g_hwnd, 5); KillTimer(g_hwnd, 6); MixStop(); MixFreeIcons(); }
         g_mixTimerOn = need;
+        UpdateEqTimer();   // le micro n'est mesuré par Windows que si une application le capture : le flux « maintenu ouvert » suit l'ouverture du mixeur
     }
 }
 static void MixOpenClose(bool open)
@@ -2708,7 +2729,7 @@ static void UpdateEqTimer()
         if (need) SetTimer(g_hwnd, 1, 50, nullptr); else KillTimer(g_hwnd, 1);
         g_timerOn = need;
     }
-    KeepAliveSync(CurveOn());
+    KeepAliveSync(CurveOn() || g_mixTimerOn);   // aussi pour le niveau du micro dans le mixeur
     EqPing();
 }
 
@@ -4257,14 +4278,16 @@ static void DrawMixPage(Graphics& g)
         g.DrawLine(&ep, ex - 8.0f, ey + 8.0f, ex + 8.0f, ey - 8.0f);
         Txt(g, TR(L"Applications masquées"), 14, false, cText, RectF(hf.X + 50.0f, hf.Y, hf.Width - 58.0f, hf.Height));
     }
-    const std::vector<int> vl = MixVisible();
-    const int n = (int)vl.size(), vis = std::min(n, kMixVis);
+    const int pinned = MixPinned();
+    const int n = (int)MixVisible().size() - pinned, vis = MixShown();   // n : cartes d'applications (hors micro)
     if (n == 0) {
-        Txt(g, g_mixHidden.empty() ? TR(L"Aucune application n'utilise le son pour le moment.") : TR(L"Toutes les applications sont masquées."), 14, false, cMuted, RectF(24.0f, (REAL)kMixTop, 1128.0f, 80.0f), StringAlignmentCenter);
-        return;
+        const float tx = pinned ? 24.0f + (float)(kMixCardW + kMixMicGap) : 24.0f;
+        Txt(g, g_mixHidden.empty() ? TR(L"Aucune application n'utilise le son pour le moment.") : TR(L"Toutes les applications sont masquées."), 14, false, cMuted, RectF(tx, (REAL)kMixTop, 1152.0f - tx, 80.0f), StringAlignmentCenter);
+        if (!pinned) return;
     }
     for (int v = 0; v < vis; ++v) {
-        const int i = vl[g_mixScroll + v];
+        const int i = MixSlotApp(v);
+        if (i < 0) continue;
         const MixApp& a = g_mixApps[i];
         const RECT c = MixCardRect(v);
         const float cx = (float)(c.left + c.right) * 0.5f;
@@ -4273,8 +4296,16 @@ static void DrawMixPage(Graphics& g)
 
         {   // icône de l'application
             const float is = 44.0f, ix = cx - is * 0.5f, iy = (float)c.top + 24.0f;
-            Bitmap* ic = MixIconFor(a);
-            if (ic) {
+            Bitmap* ic = a.mic ? nullptr : MixIconFor(a);
+            if (a.mic) {   // micro : même logo que l'onglet « Micro » (haut du micro en jaune)
+                FillRound(g, RectF(ix, iy, is, is), 13, Color(40, 255, 255, 255));
+                GraphicsState st = g.Save();
+                g.TranslateTransform(cx, iy + is * 0.5f);
+                Pen mp(a.muted ? cMuted : cText, 2.5f); mp.SetStartCap(LineCapRound); mp.SetEndCap(LineCapRound);
+                const Color capc = a.muted ? cMuted : cYellow;
+                DrawMicIcon(g, 0.0f, 0.0f, mp, &capc);
+                g.Restore(st);
+            } else if (ic) {
                 const float al = dim ? 0.45f : 1.0f;
                 ImageAttributes ia;
                 ColorMatrix cm = {{ { 1, 0, 0, 0, 0 }, { 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 0 }, { 0, 0, 0, al, 0 }, { 0, 0, 0, 0, 1 } }};
@@ -4292,7 +4323,7 @@ static void DrawMixPage(Graphics& g)
                 g.Restore(st);
             }
         }
-        Txt(g, a.master ? TR(L"Volume Windows") : a.system ? TR(L"Sons système") : a.name.c_str(), 14, false, dim ? cMuted : cText,
+        Txt(g, a.mic ? TR(L"Micro") : a.master ? TR(L"Volume Windows") : a.system ? TR(L"Sons système") : a.name.c_str(), 14, false, dim ? cMuted : cText,
             RectF((REAL)c.left + 6, (REAL)c.top + 76, (REAL)(c.right - c.left) - 12, 26), StringAlignmentCenter);
 
         // curseur vertical + niveau sonore en direct (colonne translucide derrière le curseur)
@@ -4308,7 +4339,9 @@ static void DrawMixPage(Graphics& g)
             const float liveH = lv > 0.01f ? std::max(14.0f, col.Height * lv) : 0.0f;
             const float trH = std::max(0.0f, std::min(1.0f, a.trail)) > 0.01f ? std::max(14.0f, col.Height * std::min(1.0f, a.trail)) : 0.0f;
             if (trH > 0.0f) FillRound(g, RectF(col.X, colBot - trH, colW, trH), 13.0f, Color(40, 255, 255, 255));        // traînée (plus sombre)
-            if (liveH > 0.0f) FillRound(g, RectF(col.X, colBot - liveH, colW, liveH), 13.0f, Color(66, 255, 255, 255));   // niveau en direct
+            // niveau en direct : couleur d'après la crête, toujours translucide (normal : blanc ; -6 à 0 dB : orange ; 0 dB et plus : rouge)
+            const Color liveCol = a.zone >= 2 ? Color(120, 239, 68, 68) : a.zone == 1 ? Color(120, 255, 152, 0) : Color(66, 255, 255, 255);
+            if (liveH > 0.0f) FillRound(g, RectF(col.X, colBot - liveH, colW, liveH), 13.0f, liveCol);   // niveau en direct
             {   // niveau en décibels (échelle de la barre : -60 dB = vide, 0 dB = pleine), à côté de la barre
                 wchar_t db[16];
                 float ly = col.Y + col.Height - 10.0f;
@@ -4348,9 +4381,19 @@ static void DrawMixPage(Graphics& g)
             Color fill = a.muted ? (down ? Color(150, 239, 68, 68) : hot ? Color(120, 239, 68, 68) : Color(80, 239, 68, 68))
                                  : (down ? Color(24, 255, 255, 255) : hot ? Color(80, 255, 255, 255) : Color(34, 255, 255, 255));
             FillRound(g, RF(mr), 12, fill);
-            DrawSpeakerIcon(g, (float)(mr.left + mr.right) * 0.5f - 0.5f, (float)(mr.top + mr.bottom) * 0.5f, a.muted ? Color(255, 255, 150, 150) : cText, a.muted);
+            const float bx = (float)(mr.left + mr.right) * 0.5f - 0.5f, by = (float)(mr.top + mr.bottom) * 0.5f;
+            const Color ic = a.muted ? Color(255, 255, 150, 150) : cText;
+            if (a.mic) {   // micro : bouton muet avec un micro (barré quand il est coupé)
+                GraphicsState st = g.Save();
+                g.TranslateTransform(bx, by);
+                g.ScaleTransform(0.62f, 0.62f);
+                Pen mp(ic, 3.0f); mp.SetStartCap(LineCapRound); mp.SetEndCap(LineCapRound);
+                DrawMicIcon(g, 0.0f, 0.0f, mp);
+                if (a.muted) g.DrawLine(&mp, -15.0f, -18.0f, 15.0f, 20.0f);
+                g.Restore(st);
+            } else DrawSpeakerIcon(g, bx, by, ic, a.muted);
         }
-        {   // petit « ^ » en bas au centre : masque la carte de cette application
+        if (!a.mic) {   // petit « ^ » en bas au centre : masque la carte de cette application (pas pour le micro)
             const RECT hr = MixHideRect(c);
             const bool hot = g_hot == B_MIX + 4 * i + 2;
             const float hx = (float)(hr.left + hr.right) * 0.5f, hy = (float)(hr.top + hr.bottom) * 0.5f;
@@ -4360,11 +4403,12 @@ static void DrawMixPage(Graphics& g)
             g.DrawLines(&cp, pts, 3);
         }
     }
-    if (n > vis) {   // barre de défilement horizontale (molette)
+    if (n > vis - pinned) {   // barre de défilement horizontale (molette) : défilent les cartes d'applications, pas le micro
+        const int cap = vis - pinned;
         const float tx = 24.0f, tw = 1128.0f, ty = (float)(kMixTop + kMixCardH + 20);
         FillRound(g, RectF(tx, ty, tw, 4.0f), 2.0f, Color(30, 255, 255, 255));
-        const float hw = std::max(40.0f, tw * (float)vis / (float)n);
-        const float hx = tx + (tw - hw) * (float)g_mixScroll / (float)(n - vis);
+        const float hw = std::max(40.0f, tw * (float)cap / (float)n);
+        const float hx = tx + (tw - hw) * (float)g_mixScroll / (float)(n - cap);
         FillRound(g, RectF(hx, ty, hw, 4.0f), 2.0f, Color(120, 255, 255, 255));
     }
 }

@@ -57,6 +57,10 @@ struct MixApp {
     float trail  = 0.0f;         // traînée 0..1 : ancien niveau, maintenu un court instant puis qui retombe jusqu'au niveau en direct
     float rawTmp = 0.0f, pkTmp = 0.0f;   // mesures de l'image en cours (niveau brut des sessions / niveau après volume)
     int   trailHold = 0;         // nombre d'images pendant lesquelles la traînée est maintenue avant de retomber
+    bool  mic = false;           // carte « Micro » (toujours la première, à gauche) : volume / muet / niveau du micro choisi dans SpectrAPO
+    int   zone = 0;              // couleur du niveau en direct d'après la crête : 0 = normal (< -6 dB), 1 = orange (-6 à 0 dB), 2 = rouge (0 dB et plus)
+    int   zoneHold = 0;          // images depuis la dernière montée de zone (la couleur ne retombe qu'après ce court maintien)
+    float pkHold = 0.0f;         // crête de l'application maintenue (retombe de 15 % par image) : sert au calcul du niveau d'une session miroir
     float gain = 1.0f;           // carte « Volume Windows » : gain linéaire du volume général (relu avec le volume)
     MixLearn* learn = nullptr;   // entrée de g_mixLearn de cette application (nullptr pour la carte « Volume Windows »)
     std::vector<MixSess> sess;
@@ -72,6 +76,9 @@ static std::wstring        g_mixDefName;    // nom de la sortie par défaut de W
 static HWND                g_mixHwnd = nullptr;
 static IAudioEndpointVolume*   g_mixEpv = nullptr;   // volume général de la sortie choisie (carte « Volume Windows »)
 static IAudioMeterInformation* g_mixEpm = nullptr;   // niveau de la sortie (après le volume général)
+static std::wstring            g_mixMicGuid;         // micro choisi dans SpectrAPO ("{GUID}", renseigné par l'interface avant MixStart) ; vide = pas de carte Micro
+static IAudioEndpointVolume*   g_mixMicEpv = nullptr;   // volume / muet du micro
+static IAudioMeterInformation* g_mixMicEpm = nullptr;    // niveau du micro
 static std::set<std::wstring>  g_mixHidden;          // applications masquées (clé = .exe en minuscules), mémorisées dans le registre
 static std::atomic<bool>   g_mixPending{ false };   // un WM_MIXCHANGED est déjà en attente (évite d'inonder la fenêtre)
 
@@ -308,12 +315,17 @@ static void MixClear()
     g_mixApps.clear();
     if (g_mixEpm) { g_mixEpm->Release(); g_mixEpm = nullptr; }
     if (g_mixEpv) { g_mixEpv->Release(); g_mixEpv = nullptr; }
+    if (g_mixMicEpm) { g_mixMicEpm->Release(); g_mixMicEpm = nullptr; }
+    if (g_mixMicEpv) { g_mixMicEpv->Release(); g_mixMicEpv = nullptr; }
 }
 
 // Certaines applications (Discord, OBS...) ouvrent une session « miroir » : son compteur reproduit le niveau de TOUTE la sortie au lieu du leur.
 // On les reconnaît ainsi : une application dont le niveau brut reste nettement sous celui de la sortie alors que du son sort (< 30 %) est
 // « prouvée » réelle (3 fois ; une session miroir est toujours égale à la sortie). Une application non prouvée dont le niveau est égal à celui de la sortie
 // en même temps qu'une application prouvée (au moins 3 fois) est une session miroir : son niveau est alors estimé (sortie moins les autres applications).
+
+// Couleur du niveau en direct d'après la CRÊTE (valeur de crête 0..1, 1 = 0 dB) : 0 = normal (< -6 dB), 1 = orange (-6 dB à 0 dB), 2 = rouge (0 dB et plus)
+static int MixZoneOf(float peak) { return peak >= 1.0f ? 2 : peak >= 0.50119f ? 1 : 0; }   // 0.50119 = 10^(-6/20)
 
 // Relit le volume, le muet et le niveau de chaque application (minuteur de l'interface, 30 images par seconde). 'keepVol' : application dont le
 // curseur est en cours de glissement (sa valeur affichée n'est pas écrasée), -1 si aucune. 'full' : relit aussi le volume et le muet maintenant.
@@ -322,12 +334,10 @@ static void MixReadState(int keepVol, bool full = false)
 {
     static unsigned volTick = 0;
     const bool readVol = full || (++volTick & 3u) == 0;
-    float ep = 0.0f;
-    if (g_mixEpm) g_mixEpm->GetPeakValue(&ep);   // une seule lecture par image : carte « Volume Windows » et détection des sessions miroir
     for (size_t i = 0; i < g_mixApps.size(); ++i) {
         MixApp& a = g_mixApps[i];
         float peak = 0.0f, rawMax = 0.0f;
-        if (a.master) {   // volume général de la sortie
+        if (a.master) {   // volume général de la sortie (son niveau est calculé plus bas, avec la lecture de la sortie)
             if (readVol && g_mixEpv) {
                 BOOL mm = FALSE; float pv = 0.0f, gdb = 0.0f;
                 g_mixEpv->GetMasterVolumeLevelScalar(&pv); g_mixEpv->GetMute(&mm);
@@ -338,7 +348,13 @@ static void MixReadState(int keepVol, bool full = false)
                 a.gain = std::max(0.0f, std::min(1.0f, gain));
                 if ((int)i != keepVol) { a.volume = std::min(1.0f, pv); a.muted = mm != FALSE; }
             }
-            peak = ep * a.gain;
+        } else if (a.mic) {   // micro : volume / muet / niveau du micro (mesuré par Windows après le gain du micro)
+            if (readVol && g_mixMicEpv) {
+                BOOL mm = FALSE; float pv = 0.0f;
+                g_mixMicEpv->GetMasterVolumeLevelScalar(&pv); g_mixMicEpv->GetMute(&mm);
+                if ((int)i != keepVol) { a.volume = std::min(1.0f, pv); a.muted = mm != FALSE; }
+            }
+            if (g_mixMicEpm) g_mixMicEpm->GetPeakValue(&peak);
         } else {
             float vmax = 0.0f;
             bool allMuted = !a.sess.empty();
@@ -363,6 +379,11 @@ static void MixReadState(int keepVol, bool full = false)
         a.rawTmp = rawMax;
     }
 
+    // niveau de la sortie : lu APRÈS les compteurs des applications (le plus près possible dans le temps, ils sont comparés entre eux)
+    float ep = 0.0f;
+    if (g_mixEpm) g_mixEpm->GetPeakValue(&ep);
+    for (MixApp& a : g_mixApps) if (a.master) a.pkTmp = ep * a.gain;
+
     // détection des sessions « miroir » (voir plus haut)
     if (ep > 0.002f) {
         const float tol = 0.08f * ep;
@@ -384,23 +405,30 @@ static void MixReadState(int keepVol, bool full = false)
         }
     }
 
-    // Niveau propre d'une session miroir : son compteur reproduit toute la sortie, donc on ne le lit pas ; on l'estime par différence.
+    // Niveau propre d'une session miroir (Discord...) : son compteur reproduit TOUTE la sortie, donc on ne le lit pas ; on l'estime par différence.
     // Les sons de plusieurs applications s'additionnent en puissance : propre² ~ sortie² - somme(niveaux des autres applications, après leur volume)².
-    // 'sortie' est mesurée après les volumes de session, comme pkTmp : les deux sont comparables. En dessous de 35 % de la sortie, la différence
-    // n'est que du bruit de mesure (les compteurs ne sont pas lus au même instant) : niveau 0.
+    // Les compteurs ne sont pas lus exactement au même instant : la crête de chaque autre application est maintenue quelques images (retombée de 15 % par
+    // image) et majorée de 12 %, sinon l'écart de lecture entre « sortie » et « autre application » ressemblerait à du son propre au miroir.
+    // En dessous de 35 % de la sortie, la différence n'est que du bruit de mesure : niveau 0.
     // Limite : une application masquée dans le mixeur n'a pas de compteur suivi, son son est alors compté avec celui du miroir.
     bool anyMirror = false;
     float othersSq = 0.0f;
-    for (const MixApp& a : g_mixApps) {
+    for (MixApp& a : g_mixApps) {
         if (!a.learn || a.sess.empty()) continue;
-        if (a.learn->mirror) anyMirror = true;
-        else othersSq += a.pkTmp * a.pkTmp;
+        if (a.learn->mirror) { anyMirror = true; continue; }
+        a.pkHold = std::max(a.pkTmp, a.pkHold * 0.85f);
+        othersSq += a.pkHold * a.pkHold;
     }
-    const float ownPk = (anyMirror && ep > 0.0f) ? sqrtf(std::max(0.0f, ep * ep - othersSq)) : 0.0f;
+    const float ownPk = (anyMirror && ep > 0.0f) ? sqrtf(std::max(0.0f, ep * ep - 1.25f * othersSq)) : 0.0f;   // 1,25 = 1,12²
 
     for (MixApp& a : g_mixApps) {
         float peak = a.pkTmp;
         if (a.learn && a.learn->mirror) peak = (ownPk >= 0.35f * ep) ? ownPk : 0.0f;   // session miroir : niveau estimé (voir plus haut)
+        // couleur d'après la crête : monte tout de suite, ne retombe qu'après ~0,2 s (6 images) pour ne pas clignoter
+        const int zn = a.muted ? 0 : MixZoneOf(peak);
+        if (zn >= a.zone) { a.zone = zn; a.zoneHold = 0; }
+        else if (a.zoneHold < 6) ++a.zoneHold;
+        else a.zone = zn;
         // échelle en dB : -60 dB = barre vide, 0 dB = barre pleine ; la barre monte tout de suite et retombe doucement
         float target = 0.0f;
         if (peak > 0.00001f && !a.muted) target = std::max(0.0f, std::min(1.0f, 1.0f + 20.0f * log10f(peak) / 60.0f));
@@ -493,6 +521,9 @@ static void MixRefresh()
             app->name = name;
             app->system = sys;
             app->learn = &g_mixLearn[key];   // les entrées d'une std::map ne bougent pas : le pointeur reste valable
+            // Discord est un miroir connu : on le marque dès le départ (sinon il affiche le son des autres applications le temps de l'apprentissage).
+            // Si la mesure prouve le contraire (niveau nettement sous la sortie), l'apprentissage retire la marque.
+            if (key.size() >= 12 && key.compare(key.size() - 12, 12, L"\\discord.exe") == 0 && !app->learn->proven) app->learn->mirror = true;
             auto it = oldLevel.find(key);
             if (it != oldLevel.end()) app->level = it->second;
             auto it2 = oldTrail.find(key);
@@ -518,6 +549,27 @@ static void MixRefresh()
         auto it2 = oldTrail.find(m.key);
         if (it2 != oldTrail.end()) m.trail = it2->second;
     }
+    // carte « Micro » : toujours la première (à gauche), si un micro est choisi dans SpectrAPO
+    if (!g_mixMicGuid.empty() && g_mixEnum) {
+        IMMDevice* md = nullptr;
+        const std::wstring mid = L"{0.0.1.00000000}." + g_mixMicGuid;
+        if (SUCCEEDED(g_mixEnum->GetDevice(mid.c_str(), &md)) && md) {
+            md->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, (void**)&g_mixMicEpv);
+            md->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, (void**)&g_mixMicEpm);
+            md->Release();
+        }
+        if (g_mixMicEpv || g_mixMicEpm) {
+            MixApp m;
+            m.key = L"*mic*";
+            m.mic = true;
+            m.active = true;
+            auto it = oldLevel.find(m.key);
+            if (it != oldLevel.end()) m.level = it->second;
+            auto it2 = oldTrail.find(m.key);
+            if (it2 != oldTrail.end()) m.trail = it2->second;
+            g_mixApps.insert(g_mixApps.begin(), m);
+        }
+    }
     MixReadState(-1, true);
 }
 
@@ -529,6 +581,7 @@ static void MixSetMute(int i, bool mute)
     if (i < 0 || i >= (int)g_mixApps.size()) return;
     MixApp& a = g_mixApps[i];
     if (a.master && g_mixEpv) g_mixEpv->SetMute(mute ? TRUE : FALSE, nullptr);
+    if (a.mic && g_mixMicEpv) g_mixMicEpv->SetMute(mute ? TRUE : FALSE, nullptr);
     for (MixSess& s : a.sess) if (s.vol) { s.vol->SetMute(mute ? TRUE : FALSE, nullptr); s.muted = mute; }
     a.muted = mute;
     if (mute) a.level = 0.0f;
@@ -546,7 +599,7 @@ static void MixToggleMute(int i)
 static std::map<std::wstring, std::wstring> g_mixHiddenNames;   // noms des applications masquées (pour le bouton « Applications masquées »)
 static void MixHideApp(int i)
 {
-    if (i < 0 || i >= (int)g_mixApps.size()) return;
+    if (i < 0 || i >= (int)g_mixApps.size() || g_mixApps[i].mic) return;   // la carte Micro ne se masque pas
     g_mixHidden.insert(g_mixApps[i].key);
     if (!g_mixApps[i].name.empty()) g_mixHiddenNames[g_mixApps[i].key] = g_mixApps[i].name;
     MixSavePrefs();
@@ -568,6 +621,7 @@ static void MixSetVolume(int i, float v)
     v = std::max(0.0f, std::min(1.0f, floorf(v * 100.0f + 0.5f) / 100.0f));
     MixApp& a = g_mixApps[i];
     if (a.master && g_mixEpv) g_mixEpv->SetMasterVolumeLevelScalar(v, nullptr);
+    if (a.mic && g_mixMicEpv) g_mixMicEpv->SetMasterVolumeLevelScalar(v, nullptr);
     for (MixSess& s : a.sess) if (s.vol) { s.vol->SetMasterVolume(v, nullptr); s.v = v; }
     a.volume = v;
     if (v > 0.0f && a.muted) MixSetMute(i, false);
