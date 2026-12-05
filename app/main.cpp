@@ -1863,6 +1863,8 @@ static RECT kRcMic, kRcRefresh, kRcInstall, kRcUninst, kRcGainTog,
             kRcList, kRcAdd, kRcOpen, kRcToggle, kRcRemove, kRcStatus,
             kRcEqTog, kRcEqInfo, kRcAuto, kRcEqReset, kRcEqForget, kRcEqVox, kRcEqProf, kRcEqStr, kRcGraph, kRcSliders,
             kRcPreset, kRcPresetSave, kRcPresetDel, kRcEqCurve, kRcRevTog, kRcRevHk, kRcDelTog, kRcDelHk, kRcPitTog, kRcPitLoHk, kRcPitHiHk, kRcDesTog, kRcCompTog, kRcNgTog, kRcNsTog, kRcListen;
+static RECT kRcEqPanel;                                   // grande carte du panneau de l'égaliseur (vue « paramètres »)
+static int  kEqHdrY, kEqDivY1, kEqDivY2, kEqRow2Y, kEqBarY, kEqVDiv1 = -1, kEqVDiv2 = -1;   // repères de mise en page du panneau
 static RECT kRcOrdBtn;                                    // bouton « Ordre d'application »
 static bool  g_ordOpen = false;                           // panneau « Ordre d'application » déplié
 static int   g_ordFrom = -1, g_ordTo = -1;                // glisser-déposer : position d'origine / position visée (-1 = pas de glissement)
@@ -2155,8 +2157,6 @@ static void Layout(float lw, float lh)
     // Les boutons et les curseurs gardent leur taille et leur place ;
     // quand la fenêtre grandit, seul le graphique de l'égaliseur prend l'espace en plus (largeur et hauteur),
     // et les curseurs restent collés sous lui.
-    const int gx = g_eqOpen ? (int)std::max(0.0f, lw - (float)kClientWEq) : 0;
-    const int gy = (g_eqOpen && g_showCurve) ? (int)std::max(0.0f, lh - (float)CurBodyH()) : 0;
     auto P = [](RECT& o, int l, int t, int r, int b) { o.left = l; o.top = t; o.right = r; o.bottom = b; };
     // bloc 0 : bouton « Micro » (sous le titre) + panneau déplié par-dessus le contenu
     P(kRcSide, -kSideW + 12, -kShiftY + 8, -12, CurBodyH() - 12);   // barre d'onglets (à gauche du contenu)
@@ -2266,29 +2266,57 @@ static void Layout(float lw, float lh)
         P(kRcDDef, cCl, by, cCr, by + 50);
     }
     P(kRcStatus,  24, 514, 384, 586);
-    // panneau de l'égaliseur : à DROITE des plugins (haut de la fenêtre) ; le graphique prend l'espace en plus
-    const int ox = kEqOx, T = kEqT;
-    P(kRcEqVox,  24+ox,  T,      140+ox, T+32);    // voix de référence (Moyenne / Homme / Femme)
-    P(kRcEqProf, 148+ox, T,      400+ox, T+32);    // micro cible
-    P(kRcEqStr,  408+ox, T,      756+ox, T+32);    // force de l'Auto-EQ
-    P(kRcEqInfo, 24+ox,  T+40,   384+ox, T+72);
-    P(kRcAuto,   390+ox, T+40,   510+ox, T+72);
-    P(kRcEqReset,518+ox, T+40,   628+ox, T+72);
-    P(kRcEqForget,636+ox,T+40,   756+ox, T+72);
-    // ligne des presets + bouton « courbe »
-    P(kRcPreset,     24+ox,  T+80, 330+ox, T+112);
-    P(kRcPresetSave, 338+ox, T+80, 448+ox, T+112);
-    P(kRcPresetDel,  456+ox, T+80, 566+ox, T+112);
-    P(kRcEqCurve,    574+ox, T+80, 756+ox, T+112);
-    P(kRcGraph, 24+ox, T+120, 756+ox, T+370);
-    kRcGraph.right += gx; kRcGraph.bottom += gy;
-    const int sTop = T + (g_showCurve ? 378 : 120);   // courbe masquée : les curseurs remontent
-    P(kRcSliders, 24+ox, sTop, 756+ox, sTop + 186);
-    if (g_showCurve) { kRcSliders.top += gy; kRcSliders.bottom += gy; }
-    kSlTop = kRcSliders.top + 38;
-    kSlBot = kSlTop + 104;
-    kSlX0 = (float)kRcSliders.left + 10.0f;
-    kSlPitch = (float)(kRcSliders.right - kRcSliders.left - 20) / (float)EQ_BANDS;
+    // panneau de l'égaliseur (vue « paramètres ») : une grande carte, comme sur le modèle fourni
+    //   en-tête (logo, titre, pastille Activé) / ligne « Afficher la courbe » + Correction automatique /
+    //   [courbe affichée : profils + Correction automatique, puis la courbe] / presets / curseurs / Réinitialiser + Enregistrer
+    {
+        const int ox = kEqOx, T = kEqT;
+        const int PL = 24 + ox, PR = 756 + ox, IL = PL + 16, IR = PR - 16;   // carte et marges intérieures
+        P(kRcEqVox, 0, 0, 0, 0); P(kRcEqProf, 0, 0, 0, 0); P(kRcEqStr, 0, 0, 0, 0); P(kRcEqInfo, 0, 0, 0, 0);
+        P(kRcAuto, 0, 0, 0, 0); P(kRcEqForget, 0, 0, 0, 0); P(kRcGraph, 0, 0, 0, 0);
+        kEqVDiv1 = kEqVDiv2 = -1;
+        kEqHdrY = T + 10;
+        if (g_eqOpen) P(kRcEqTog, IR - 112, kEqHdrY + 5, IR, kEqHdrY + 35);   // pastille « Activé » (clic = active / désactive l'égaliseur)
+        kEqDivY1 = T + 56;
+        const int r2 = T + 62;
+        kEqRow2Y = r2;
+        P(kRcEqCurve, IL, r2 + 7, IL + 230, r2 + 51);
+        if (!g_showCurve) {   // courbe masquée : Correction automatique à droite du bouton
+            kEqVDiv1 = IL + 246;
+            const int ax = IL + 262;
+            P(kRcAuto, ax, r2 + 22, ax + 110, r2 + 56);
+            P(kRcEqStr, ax + 126, r2 + 22, IR, r2 + 56);
+        } else {              // courbe affichée : infos sur la voix + « Oublier voix » à droite du bouton
+            P(kRcEqInfo, IL + 246, r2 + 7, IR - 132, r2 + 51);
+            P(kRcEqForget, IR - 124, r2 + 7, IR, r2 + 51);
+        }
+        kEqDivY2 = r2 + 64;
+        int cur = kEqDivY2 + 8;
+        if (g_showCurve) {    // barre « Profil vocal / Profil micro / Correction automatique », puis la courbe (centrée, au-dessus des presets)
+            kEqBarY = cur;
+            P(kRcEqVox,  IL,       cur + 20, IL + 112, cur + 54);
+            P(kRcEqProf, IL + 120, cur + 20, IL + 360, cur + 54);
+            kEqVDiv2 = IL + 372;
+            const int ax = IL + 388;
+            P(kRcAuto,  ax,       cur + 20, ax + 96, cur + 54);
+            P(kRcEqStr, ax + 108, cur + 20, IR,      cur + 54);
+            cur += 62;
+            P(kRcGraph, IL, cur, IR, cur + 196);
+            cur += 196 + 10;
+        }
+        P(kRcPreset,    IR - 48 - 210, cur, IR - 48, cur + 34);   // liste des presets (à droite)
+        P(kRcPresetDel, IR - 40,       cur, IR,      cur + 34);   // corbeille : supprime le preset
+        cur += 34 + 8;
+        P(kRcSliders, IL, cur, IR, cur + 186);
+        kSlTop = kRcSliders.top + 38;
+        kSlBot = kSlTop + 104;
+        kSlX0 = (float)kRcSliders.left + 10.0f;
+        kSlPitch = (float)(kRcSliders.right - kRcSliders.left - 20) / (float)EQ_BANDS;
+        cur += 186 + 10;
+        P(kRcEqReset,    IL,       cur, IL + 346, cur + 40);
+        P(kRcPresetSave, IL + 354, cur, IR,       cur + 40);
+        P(kRcEqPanel, PL, T, PR, cur + 40 + 14);
+    }
     // bloc 5 (tout en bas) : plugins ajoutés (.dll), sur toute la largeur
     const int listTop = v1 + kHv + 40;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
     {   // la liste ne prend que la place nécessaire (réduite par le bas) ; si la fenêtre est agrandie, elle suit et affiche plus de lignes
@@ -2586,6 +2614,7 @@ static int HitTest(int px, int py)
     if (np > 0 && PtIn(kRcDDef, x, y)) return B_DDEF;
     for (int i = 0; i < np; ++i) if (PtIn(kRcPar[i], x, y) && y >= kRcPar[i].top + 40) return B_SLIDER + i;
     if (g_eqOpen && g_detail == 1) {
+        if (PtIn(kRcEqTog, x, y)) return B_EQTOG;   // pastille « Activé » de l'en-tête
         for (int id = B_AUTOEQ; id <= B_EQCURVE; ++id) {
             const RECT* r = BtnRect(id);
             if (r && PtIn(*r, x, y)) return id;
@@ -2822,8 +2851,8 @@ static void ForgetVoice()
     SetEqNote(L"Voix moyenne effacée : l'analyse repart de zéro.");
 }
 
-static float StrX0() { return (float)kRcEqStr.left + 128.0f; }
-static float StrX1() { return (float)kRcEqStr.right - 64.0f; }
+static float StrX0() { return (float)kRcEqStr.left + 54.0f; }
+static float StrX1() { return (float)kRcEqStr.right - 62.0f; }
 
 // Force de l'Auto-EQ : 0..100 %, par pas de 10
 static void SetStrengthFromX(int px)
@@ -2836,8 +2865,6 @@ static void SetStrengthFromX(int px)
     Redraw();
 }
 
-static void CycleVoice()   { g_vox  = (g_vox + 1) % EQ_NVOICES;     EqComputeRef(g_vox, g_prof, g_ref); SaveEqPrefs(); Redraw(); }
-static void CycleProfile() { g_prof = (g_prof + 1) % EQ_NPROFILES;  EqComputeRef(g_vox, g_prof, g_ref); SaveEqPrefs(); Redraw(); }
 
 // ---------------------------------------------------------------------------
 // Courbe : affichée ou masquée (masquée = aucune analyse dans audiodg, aucun minuteur)
@@ -3172,16 +3199,13 @@ static void DrawChevron(Graphics& g, float x, float y)
     g.DrawLines(&p, pts, 3);
 }
 
-static void DrawEqButton(Graphics& g)
+// logo de l'égaliseur (centre cx, cy ; sc = échelle, 0,68 = taille de la carte)
+static void DrawEqLogoAt(Graphics& g, float cx, float cy, float sc, bool on)
 {
-    bool en = IsEnabled(B_EQ), on = g_eqSlot >= 0 && g_sh && g_sh->slots[g_eqSlot].enabled;
-    bool hot = en && g_hot == B_EQ, down = hot && g_down == B_EQ;
-    float cx = (float)kEqCx, cy = (float)kEqCy, r = (float)kEqR - (down ? 2.0f : 0.0f);
-
     // logo : 4 curseurs verticaux, boutons ronds de tailles différentes (boutons blancs si actif)
     GraphicsState st = g.Save();
     g.TranslateTransform(cx, cy);
-    g.ScaleTransform(kEqR / 50.0f, kEqR / 50.0f);
+    g.ScaleTransform(sc, sc);
     const float tx[4] = { -27.0f, -9.0f, 9.0f, 27.0f };
     const float ky[4] = { 17.0f, 3.0f, -10.0f, 3.0f };
     const float kr[4] = { 8.5f, 5.5f, 8.5f, 5.5f };
@@ -3196,6 +3220,11 @@ static void DrawEqButton(Graphics& g)
         g.FillEllipse(&kb, tx[i] - kr[i], ky[i] - kr[i], kr[i] * 2, kr[i] * 2);
     }
     g.Restore(st);
+}
+static void DrawEqButton(Graphics& g)
+{
+    const bool on = g_eqSlot >= 0 && g_sh && g_sh->slots[g_eqSlot].enabled;
+    DrawEqLogoAt(g, (float)kEqCx, (float)kEqCy, kEqR / 50.0f, on);
 }
 
 // Logo de la Reverb : 5 arcs concentriques (cx, cy, rayon extérieur, rayon intérieur), repris du dessin fourni (352 x 610 px)
@@ -4036,54 +4065,146 @@ static void DrawEqSliders(Graphics& g)
     }
 }
 
+// Bouton déroulant : texte à gauche + triangle à droite (même fond que les autres boutons)
+static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text)
+{
+    const RECT& r = *BtnRect(id);
+    DrawBtn(g, id, L"", 0);
+    const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
+    Txt(g, text, 13, true, tc, RectF((REAL)r.left + 14, (REAL)r.top, (REAL)(r.right - r.left - 40), (REAL)(r.bottom - r.top)));
+    const float cx = (float)r.right - 20.0f, cy = (float)(r.top + r.bottom) * 0.5f;
+    PointF tri[3] = { PointF(cx - 5.5f, cy - 3.0f), PointF(cx + 5.5f, cy - 3.0f), PointF(cx, cy + 4.0f) };
+    SolidBrush b(tc);
+    g.FillPolygon(&b, tri, 3);
+}
+
+// Bouton avec une petite icône (dessinée par ic) suivie du texte, le tout centré
+template <class F>
+static void DrawIconBtn(Graphics& g, int id, const wchar_t* text, F ic)
+{
+    const RECT& r = *BtnRect(id);
+    DrawBtn(g, id, L"", 0);
+    const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
+    const float tw = TextW(g, text, 14, true), total = 20.0f + 9.0f + tw;
+    const float x0 = (float)(r.left + r.right) * 0.5f - total * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
+    Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+    ic(g, p, x0 + 10.0f, cy);
+    Txt(g, text, 14, true, tc, RectF(x0 + 29.0f, (REAL)r.top, tw + 14.0f, (REAL)(r.bottom - r.top)));
+}
+
 static void DrawEqPanel(Graphics& g)
 {
-    Txt(g, TR(L"ÉGALISEUR"), 11, true, cMuted, RectF((REAL)kRcEqVox.left, (REAL)kRcEqVox.top - 20, 200, 16));
-    wchar_t info[96];
-    LONG fr = g_sp ? g_sp->speechFrames : 0;
-    if (!g_showCurve) {
-        if (fr < 20) StringCchCopyW(info, 96, TR(L"Courbe masquée : pas d'analyse"));
-        else         StringCchPrintfW(info, 96, TR(L"Voix mémorisée : %d s"), (int)(fr * EQ_FRAME_SEC));
+    const bool on = g_eqSlot >= 0 && g_sh && g_sh->slots[g_eqSlot].enabled;
+    FillRound(g, RF(kRcEqPanel), 22, Color(40, 255, 255, 255));
+    const REAL IL = (REAL)kRcEqPanel.left + 16.0f, IR = (REAL)kRcEqPanel.right - 16.0f;
+
+    // en-tête : logo, titre, message de la dernière action, pastille Activé / Désactivé
+    DrawEqLogoAt(g, IL + 22.0f, (float)kEqHdrY + 20.0f, 0.50f, on);
+    Txt(g, TR(kCardTitle[1]), 22, true, cText, RectF(IL + 56.0f, (REAL)kEqHdrY, 150.0f, 40.0f));
+    if (!g_eqNote.empty() && GetTickCount() - g_eqNoteTick < 5000) {
+        const REAL nx = IL + 214.0f;
+        Txt(g, g_eqNote.c_str(), 11, false, Color(255, 200, 204, 214), RectF(nx, (REAL)kEqHdrY, (REAL)kRcEqTog.left - 10.0f - nx, 40.0f), StringAlignmentNear, StringAlignmentCenter, true);
     }
-    else if (fr < 20) StringCchCopyW(info, 96, TR(L"Parle pour analyser ta voix"));
-    else              StringCchPrintfW(info, 96, TR(L"Voix analysée : %d s"), (int)(fr * EQ_FRAME_SEC));
-    if (!g_eqNote.empty() && GetTickCount() - g_eqNoteTick < 5000)   // message de la dernière action (5 s)
-        Txt(g, g_eqNote.c_str(), 11, false, Color(255, 200, 204, 214), RF(kRcEqInfo), StringAlignmentNear, StringAlignmentCenter, true);
-    else
-        Txt(g, info, 13, false, Color(255, 138, 145, 160), RF(kRcEqInfo));
     {
+        const RECT& r = kRcEqTog;
+        const bool en = IsEnabled(B_EQTOG), hot = en && g_hot == B_EQTOG, down = hot && g_down == B_EQTOG;
+        Color fill = on ? Color(down ? 120 : hot ? 100 : 70, 74, 222, 128) : (down ? Color(24, 255, 255, 255) : hot ? Color(80, 255, 255, 255) : cCard);
+        FillRound(g, RF(r), 15, fill);
+        const float cy = (float)(r.top + r.bottom) * 0.5f;
+        SolidBrush dot(on ? cGreen : cMuted);
+        g.FillEllipse(&dot, (float)r.left + 16.0f, cy - 5.0f, 10.0f, 10.0f);
+        Txt(g, on ? TR(L"Activé") : TR(L"Désactivé"), 14, true, on ? cText : cMuted, RectF((REAL)r.left + 32.0f, (REAL)r.top, (REAL)(r.right - r.left - 36), (REAL)(r.bottom - r.top)));
+    }
+    Pen dv(Color(55, 255, 255, 255), 1.0f);
+    g.DrawLine(&dv, IL, (REAL)kEqDivY1, IR, (REAL)kEqDivY1);
+    g.DrawLine(&dv, IL, (REAL)kEqDivY2, IR, (REAL)kEqDivY2);
+
+    // ligne 2 : « Afficher / Masquer la courbe »
+    DrawIconBtn(g, B_EQCURVE, g_showCurve ? TR(L"Masquer la courbe") : TR(L"Afficher la courbe"), [](Graphics& gg, Pen& p, float cx, float cy) {
+        PointF pts[7];   // petite onde
+        for (int i = 0; i < 7; ++i) { const float u = (float)i / 6.0f; pts[i] = PointF(cx - 9.0f + u * 18.0f, cy - sinf(u * 6.2831853f) * 5.0f); }
+        gg.DrawCurve(&p, pts, 7, 0.5f);
+    });
+
+    if (!g_showCurve) {
+        const Pen vd(Color(110, 184, 180, 214), 1.5f);
+        g.DrawLine(&vd, (REAL)kEqVDiv1, (REAL)kEqRow2Y + 4.0f, (REAL)kEqVDiv1, (REAL)kEqRow2Y + 56.0f);
+        Txt(g, TR(L"Correction automatique"), 12, false, cMuted, RectF((REAL)kRcAuto.left, (REAL)kEqRow2Y, 260.0f, 20.0f));
+    } else {
+        wchar_t info[96];
+        const LONG fr = g_sp ? g_sp->speechFrames : 0;
+        if (fr < 20) StringCchCopyW(info, 96, TR(L"Parle pour analyser ta voix"));
+        else         StringCchPrintfW(info, 96, TR(L"Voix analysée : %d s"), (int)(fr * EQ_FRAME_SEC));
+        Txt(g, info, 13, false, Color(255, 138, 145, 160), RectF((REAL)kRcEqInfo.left + 16.0f, (REAL)kRcEqInfo.top, (REAL)(kRcEqInfo.right - kRcEqInfo.left - 16), (REAL)(kRcEqInfo.bottom - kRcEqInfo.top)));
+        DrawBtn(g, B_EQFORGET, TR(L"Oublier voix"), 0);
+
+        // barre au-dessus de la courbe : profil vocal, profil micro, correction automatique
+        Txt(g, TR(L"Profil vocal"), 12, false, cMuted, RectF((REAL)kRcEqVox.left, (REAL)kEqBarY, 160.0f, 20.0f));
+        Txt(g, TR(L"Profil micro"), 12, false, cMuted, RectF((REAL)kRcEqProf.left, (REAL)kEqBarY, 160.0f, 20.0f));
+        Txt(g, TR(L"Correction automatique"), 12, false, cMuted, RectF((REAL)kRcAuto.left, (REAL)kEqBarY, 260.0f, 20.0f));
         wchar_t t[96];
         StringCchPrintfW(t, 96, TR(L"Voix : %s"), TR(kEqVoiceName[g_vox]));
-        DrawBtn(g, B_EQVOX, t, 0);
+        DrawEqDropdown(g, B_EQVOX, t);
         StringCchPrintfW(t, 96, TR(L"Micro : %s"), TR(kEqProfile[g_prof].name));
-        DrawBtn(g, B_EQPROF, t, 0);
-        // force de l'Auto-EQ (curseur horizontal 0..100 %)
+        DrawEqDropdown(g, B_EQPROF, t);
+        const Pen vd(Color(110, 184, 180, 214), 1.5f);
+        g.DrawLine(&vd, (REAL)kEqVDiv2, (REAL)kEqBarY + 4.0f, (REAL)kEqVDiv2, (REAL)kEqBarY + 54.0f);
+    }
+
+    DrawBtn(g, B_AUTOEQ, L"Auto-EQ", 1);
+    {   // force de l'Auto-EQ (curseur horizontal 0..100 %)
         const RECT& r = kRcEqStr;
         const bool hot = g_hot == B_EQSTR || g_dragStr;
-        FillRound(g, RF(r), 10, hot ? Color(80, 255, 255, 255) : cCard);
-        Txt(g, TR(L"Force Auto-EQ"), 13, false, cMuted, RectF((REAL)r.left + 12, (REAL)r.top, 112, (REAL)(r.bottom - r.top)));
-        const float x0 = StrX0(), x1 = StrX1(), cy = (r.top + r.bottom) * 0.5f;
+        wchar_t t[32];
+        Txt(g, TR(L"Force :"), 13, false, cMuted, RectF((REAL)r.left, (REAL)r.top, 54.0f, (REAL)(r.bottom - r.top)));
+        const float x0 = StrX0(), x1 = StrX1(), cy = (float)(r.top + r.bottom) * 0.5f;
         const float kx = x0 + (x1 - x0) * (float)g_auto / 100.0f;
         FillRound(g, RectF(x0, cy - 3.0f, x1 - x0, 6.0f), 3.0f, Color(70, 0, 0, 0));
         if (kx > x0 + 0.5f) FillRound(g, RectF(x0, cy - 3.0f, kx - x0, 6.0f), 3.0f, Color(255, 255, 255, 255));
-        SolidBrush kb(Color(255, 200, 204, 214)), cut(hot ? Color(80, 255, 255, 255) : cCard);
-        g.FillEllipse(&cut, kx - 10.0f, cy - 10.0f, 20.0f, 20.0f);
-        g.FillEllipse(&kb, kx - 7.0f, cy - 7.0f, 14.0f, 14.0f);
-        StringCchPrintfW(t, 96, L"%d %%", g_auto);
-        Txt(g, t, 13, true, cText, RectF(x1 + 8, (REAL)r.top, 50, (REAL)(r.bottom - r.top)), StringAlignmentFar);
+        SolidBrush kb(Color(255, 232, 232, 242));
+        const float kr = hot ? 9.5f : 8.5f;
+        g.FillEllipse(&kb, kx - kr, cy - kr, kr * 2.0f, kr * 2.0f);
+        StringCchPrintfW(t, 32, L"%d %%", g_auto);
+        Txt(g, t, 13, true, cText, RectF(x1 + 10.0f, (REAL)r.top, (REAL)r.right - x1 - 10.0f, (REAL)(r.bottom - r.top)), StringAlignmentFar);
     }
-    DrawBtn(g, B_AUTOEQ, L"Auto-EQ", 1);
-    DrawBtn(g, B_EQRESET, TR(L"EQ à zéro"), 0);
-    DrawBtn(g, B_EQFORGET, TR(L"Oublier voix"), 0);
-    {
-        std::wstring pl = g_presetCur.empty() ? L"Presets  ▾" : (TR(L"Preset : ") + g_presetCur + L"  ▾");
-        DrawBtn(g, B_PRESET, pl.c_str(), 0);
-        DrawBtn(g, B_PRESETSAVE, TR(L"Enregistrer"), 1);
-        DrawBtn(g, B_PRESETDEL, TR(L"Supprimer"), 2);
-        DrawBtn(g, B_EQCURVE, g_showCurve ? TR(L"Masquer la courbe") : TR(L"Afficher la courbe"), 0);
-    }
+
     if (g_showCurve) DrawEqGraph(g);
+
+    // presets : liste déroulante + corbeille
+    DrawEqDropdown(g, B_PRESET, g_presetCur.empty() ? TR(L"Presets") : g_presetCur.c_str());
+    {
+        DrawBtn(g, B_PRESETDEL, L"", 0);
+        const RECT& r = kRcPresetDel;
+        const Color tc = IsEnabled(B_PRESETDEL) ? cText : Color(120, 255, 255, 255);
+        const float cx = (float)(r.left + r.right) * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
+        Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+        g.DrawLine(&p, cx - 8.0f, cy - 5.0f, cx + 8.0f, cy - 5.0f);                                  // couvercle
+        PointF poignee[4] = { PointF(cx - 3.0f, cy - 5.0f), PointF(cx - 3.0f, cy - 8.0f), PointF(cx + 3.0f, cy - 8.0f), PointF(cx + 3.0f, cy - 5.0f) };
+        g.DrawLines(&p, poignee, 4);
+        PointF corps[4] = { PointF(cx - 6.0f, cy - 2.0f), PointF(cx - 5.0f, cy + 8.0f), PointF(cx + 5.0f, cy + 8.0f), PointF(cx + 6.0f, cy - 2.0f) };
+        g.DrawLines(&p, corps, 4);
+        g.DrawLine(&p, cx - 2.0f, cy + 1.0f, cx - 2.0f, cy + 5.0f);
+        g.DrawLine(&p, cx + 2.0f, cy + 1.0f, cx + 2.0f, cy + 5.0f);
+    }
+
     DrawEqSliders(g);
+
+    // Réinitialiser (EQ à zéro) / Enregistrer le preset
+    DrawIconBtn(g, B_EQRESET, TR(L"Réinitialiser"), [](Graphics& gg, Pen& p, float cx, float cy) {
+        for (int k = 0; k < 2; ++k) {   // deux flèches en cercle
+            const float a0 = 20.0f + 180.0f * k, sw = 130.0f, a1 = (a0 + sw) * 0.0174532925f;
+            gg.DrawArc(&p, cx - 8.0f, cy - 8.0f, 16.0f, 16.0f, a0, sw);
+            const float ex = cx + 8.0f * cosf(a1), ey = cy + 8.0f * sinf(a1), tx = -sinf(a1), ty = cosf(a1), nx = cosf(a1), ny = sinf(a1);
+            gg.DrawLine(&p, ex, ey, ex - tx * 5.0f + nx * 3.5f, ey - ty * 5.0f + ny * 3.5f);
+            gg.DrawLine(&p, ex, ey, ex - tx * 5.0f - nx * 3.5f, ey - ty * 5.0f - ny * 3.5f);
+        }
+    });
+    DrawIconBtn(g, B_PRESETSAVE, TR(L"Enregistrer le preset"), [](Graphics& gg, Pen& p, float cx, float cy) {
+        GraphicsPath path; RoundPath(path, RectF(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f), 2.5f);   // disquette
+        gg.DrawPath(&p, &path);
+        gg.DrawRectangle(&p, cx - 4.5f, cy - 8.0f, 9.0f, 5.0f);
+        gg.DrawRectangle(&p, cx - 5.0f, cy + 1.0f, 10.0f, 7.0f);
+    });
 }
 
 static std::wstring HotkeyText(UINT mods, UINT vk);
@@ -5279,6 +5400,29 @@ static void PresetMenu()
     SetEqNote(L"Preset « %s » appliqué.", g_presetCur.c_str());
 }
 
+static POINT MenuPtBelow(const RECT& r)
+{
+    POINT pt = { (LONG)(g_ox + kSideW * g_s + r.left * g_s), (LONG)(g_oy + ((r.bottom + kShiftY) * g_s) + 4) };
+    ClientToScreen(g_hwnd, &pt);
+    return pt;
+}
+static void VoiceMenu()   // liste déroulante « Voix »
+{
+    std::vector<OwnerItem> items;
+    for (int i = 0; i < EQ_NVOICES; ++i) items.push_back({ TR(kEqVoiceName[i]), i == g_vox, false });
+    const int idx = ShowDarkMenu(items, MenuPtBelow(kRcEqVox));
+    if (idx < 0 || idx >= EQ_NVOICES) return;
+    g_vox = idx; EqComputeRef(g_vox, g_prof, g_ref); SaveEqPrefs(); Redraw();
+}
+static void ProfileMenu()   // liste déroulante « Micro »
+{
+    std::vector<OwnerItem> items;
+    for (int i = 0; i < EQ_NPROFILES; ++i) items.push_back({ TR(kEqProfile[i].name), i == g_prof, false });
+    const int idx = ShowDarkMenu(items, MenuPtBelow(kRcEqProf));
+    if (idx < 0 || idx >= EQ_NPROFILES) return;
+    g_prof = idx; EqComputeRef(g_vox, g_prof, g_ref); SaveEqPrefs(); Redraw();
+}
+
 static void DeletePresetUi()
 {
     if (g_presetCur.empty()) return;
@@ -5914,8 +6058,8 @@ static void Activate(int id)
     case B_AUTOEQ:    AutoEq(); break;
     case B_EQRESET:   ResetEq(); break;
     case B_EQFORGET:  ForgetVoice(); break;
-    case B_EQVOX:     CycleVoice(); break;
-    case B_EQPROF:    CycleProfile(); break;
+    case B_EQVOX:     VoiceMenu(); break;
+    case B_EQPROF:    ProfileMenu(); break;
     case B_PRESET:    PresetMenu(); break;
     case B_PRESETSAVE: SavePresetUi(); break;
     case B_PRESETDEL: DeletePresetUi(); break;

@@ -283,6 +283,13 @@ static const SpectrTrRow kAppTr[] = {
     { L"Sons système", L"System sounds", L"Sonidos del sistema", L"Systemklänge" },
     { L"Aucune application n'utilise le son pour le moment.", L"No application is using sound right now.", L"Ninguna aplicación está usando sonido ahora mismo.", L"Derzeit gibt keine Anwendung Ton wieder." },
     { L"Aucune sortie audio détectée", L"No audio output found", L"No se ha detectado ninguna salida de audio", L"Keine Audioausgabe gefunden" },
+    { L"Activé", L"Enabled", L"Activado", L"Aktiviert" },
+    { L"Désactivé", L"Disabled", L"Desactivado", L"Deaktiviert" },
+    { L"Correction automatique", L"Automatic correction", L"Corrección automática", L"Automatische Korrektur" },
+    { L"Profil vocal", L"Voice profile", L"Perfil de voz", L"Stimmprofil" },
+    { L"Profil micro", L"Mic profile", L"Perfil de micro", L"Mikrofonprofil" },
+    { L"Force :", L"Strength:", L"Fuerza:", L"Stärke:" },
+    { L"Presets", L"Presets", L"Presets", L"Presets" },
 };
 
 static const wchar_t* TR(const wchar_t* fr) { return SpectrTr(kAppTr, sizeof(kAppTr) / sizeof(kAppTr[0]), fr); }
