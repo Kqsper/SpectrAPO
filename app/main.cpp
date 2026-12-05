@@ -4657,10 +4657,10 @@ static void DrawSoundboard(Graphics& g)
         {
             const RECT pr = SbPlayR(c);
             const bool hot = g_hot == base, down = hot && g_down == base;
-            SolidBrush pb(down ? kSbPurpleDown : hot ? kSbPurpleHot : kSbPurple);
+            SolidBrush pb(down ? Color(255, 205, 165, 80) : hot ? Color(255, 249, 214, 140) : cYellow);   // play / pause : jaune
             g.FillEllipse(&pb, RF(pr));
             const float cx = (float)(pr.left + pr.right) * 0.5f + 1.0f, cy = (float)(pr.top + pr.bottom) * 0.5f;
-            SolidBrush tb(Color(255, 255, 255, 255));
+            SolidBrush tb(Color(255, 44, 38, 80));   // icône sombre sur le jaune
             if (SbIsPlaying(s)) {   // en lecture : logo Pause (deux barres)
                 g.FillRectangle(&tb, cx - 6.0f, cy - 6.0f, 4.0f, 12.0f);
                 g.FillRectangle(&tb, cx + 2.0f, cy - 6.0f, 4.0f, 12.0f);
@@ -4680,7 +4680,7 @@ static void DrawSoundboard(Graphics& g)
             g.DrawLine(&tr, x0, my, x1, my);
             const float xv = x0 + (x1 - x0) * (float)vol / 100.0f;
             if (vol > 0) {
-                Pen fp(kSbPurple, 5.0f); fp.SetStartCap(LineCapRound); fp.SetEndCap(LineCapRound);
+                Pen fp(cYellow, 5.0f); fp.SetStartCap(LineCapRound); fp.SetEndCap(LineCapRound);
                 g.DrawLine(&fp, x0, my, xv, my);
             }
             SolidBrush th(hot ? Color(255, 255, 255, 255) : Color(255, 226, 218, 255));
