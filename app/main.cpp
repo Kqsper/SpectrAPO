@@ -3197,9 +3197,9 @@ static void DrawGainButton(Graphics& g)
     g.Restore(st);
 }
 
-static void DrawChevron(Graphics& g, float x, float y)
+static void DrawChevron(Graphics& g, float x, float y, bool white = false)
 {
-    Pen p(cMuted, 2.0f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+    Pen p(white ? cText : cMuted, 2.0f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
     PointF pts[3] = { PointF(x - 5, y - 2), PointF(x, y + 3), PointF(x + 5, y - 2) };
     g.DrawLines(&p, pts, 3);
 }
@@ -3630,7 +3630,7 @@ static void DrawTitleWave(Graphics& g)
 static void DrawHeader(Graphics& g)
 {
     const bool det = g_detail >= 0;
-    if (det) { if (g_detail == 5 || g_detail == 6 || g_detail == 7 || g_detail == 8) Txt(g, TR(kCardTitle[g_detail]), 28, true, cText, RectF(154.0f, -66.0f, 700.0f, 46.0f)); }   // pas de titre à côté du bouton retour pour Gain, Égaliseur, Reverb, Delay, Pitch, Mégaphone, Vibrato
+    if (det) { /* aucun titre à côté du bouton retour dans les paramètres */ }   // pas de titre à côté du bouton retour pour Gain, Égaliseur, Reverb, Delay, Pitch, Mégaphone, Vibrato
     else     DrawTitleWave(g);
     {
         const REAL xe = (REAL)(kClientW - 190);
@@ -4783,24 +4783,31 @@ static void PaintAll(Graphics& g)
     else if (g_tab == TAB_SB) DrawSoundboard(g);
     else if (g_tab == TAB_FX) {
         Txt(g, TR(L"EFFETS"), 11, true, cMuted, RectF((REAL)kRcCard[4].left, (REAL)kRcCard[4].top - 20, 300, 16));
+        {
+            const Pen ln(Color(60, 184, 180, 214), 1.0f);
+            const float lx = (float)kRcCard[4].left + TextW(g, TR(L"EFFETS"), 11, true) + 14.0f, ly = (float)kRcCard[4].top - 12.0f;
+            g.DrawLine(&ln, lx, ly, (float)kRcCard[2].right - 6.0f, ly);
+        }
         DrawBtn(g, B_ORDBTN, TR(L"Ordre d'application"), 0);
+        DrawChevron(g, (REAL)kRcOrdBtn.right - 18, (REAL)(kRcOrdBtn.top + kRcOrdBtn.bottom) / 2, true);
         for (int k : kFxCards) DrawCard(g, k);
     } else {
         // Plugins intégrés (traitement de la voix)
-        Txt(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true, cMuted, RectF((REAL)kRcCard[0].left, (REAL)kRcCard[0].top - 20, 300, 16));
+        Txt(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true, cMuted, RectF((REAL)kRcCard[0].left, (REAL)kRcCard[0].top - 10, 300, 16));
         {   // fine ligne à droite du titre de section
             const Pen ln(Color(60, 184, 180, 214), 1.0f);
-            const float lx = (float)kRcCard[0].left + TextW(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true) + 14.0f, ly = (float)kRcCard[0].top - 12.0f;
+            const float lx = (float)kRcCard[0].left + TextW(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true) + 14.0f, ly = (float)kRcCard[0].top - 2.0f;
             g.DrawLine(&ln, lx, ly, (float)kRcCard[1].right - 6.0f, ly);
         }
         DrawBtn(g, B_ORDBTN, TR(L"Ordre d'application"), 0);
+        DrawChevron(g, (REAL)kRcOrdBtn.right - 18, (REAL)(kRcOrdBtn.top + kRcOrdBtn.bottom) / 2, true);
         for (int k : kMicCards) DrawCard(g, k);
 
         // Plugins ajoutés à la main
-        Txt(g, TR(L"PLUGINS AJOUTÉS (.dll)"), 11, true, cMuted, RectF((REAL)kRcList.left, (REAL)kRcList.top - 20, 300, 16));
+        Txt(g, TR(L"PLUGINS AJOUTÉS (.dll)"), 11, true, cMuted, RectF((REAL)kRcList.left, (REAL)kRcList.top - 10, 300, 16));
         {
             const Pen ln(Color(60, 184, 180, 214), 1.0f);
-            const float lx = (float)kRcList.left + TextW(g, TR(L"PLUGINS AJOUTÉS (.dll)"), 11, true) + 14.0f, ly = (float)kRcList.top - 12.0f;
+            const float lx = (float)kRcList.left + TextW(g, TR(L"PLUGINS AJOUTÉS (.dll)"), 11, true) + 14.0f, ly = (float)kRcList.top - 2.0f;
             g.DrawLine(&ln, lx, ly, (float)kRcList.right - 6.0f, ly);
         }
         FillRound(g, RF(kRcList), 12, cCard);
