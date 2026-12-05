@@ -2283,13 +2283,10 @@ static void Layout(float lw, float lh)
         const int r2 = T + 62;
         kEqRow2Y = r2;
         P(kRcEqCurve, IL, r2 + 7, IL + 230, r2 + 51);
-        if (!g_showCurve) {   // courbe masquée : Correction automatique à droite du bouton
-            kEqVDiv1 = IL + 246;
-            const int ax = IL + 262;
-            P(kRcAuto, ax, r2 + 22, ax + 110, r2 + 56);
-            P(kRcEqStr, ax + 126, r2 + 22, IR, r2 + 56);
-        } else {              // courbe affichée : infos sur la voix + « Oublier voix » à droite du bouton
-            P(kRcEqInfo, IL + 246, r2 + 7, IR - 132, r2 + 51);
+        if (!g_showCurve) {   // courbe masquée : rien à droite du bouton (ni Correction automatique, ni Auto-EQ, ni Force)
+        } else {              // courbe affichée : « S'écouter », infos sur la voix + « Oublier voix » à droite du bouton
+            P(kRcListen, IL + 246, r2 + 7, IL + 246 + 220, r2 + 51);
+            P(kRcEqInfo, IL + 246 + 220 + 16, r2 + 7, IR - 132, r2 + 51);
             P(kRcEqForget, IR - 124, r2 + 7, IR, r2 + 51);
         }
         kEqDivY2 = r2 + 64;
@@ -2617,6 +2614,7 @@ static int HitTest(int px, int py)
     for (int i = 0; i < np; ++i) if (PtIn(kRcPar[i], x, y) && y >= kRcPar[i].top + 40) return B_SLIDER + i;
     if (g_eqOpen && g_detail == 1) {
         if (PtIn(kRcEqTog, x, y)) return B_EQTOG;   // pastille « Activé » de l'en-tête
+        if (g_showCurve && PtIn(kRcListen, x, y)) return B_LISTEN;
         for (int id = B_AUTOEQ; id <= B_EQCURVE; ++id) {
             const RECT* r = BtnRect(id);
             if (r && PtIn(*r, x, y)) return id;
@@ -3627,7 +3625,7 @@ static void DrawTitleWave(Graphics& g)
 static void DrawHeader(Graphics& g)
 {
     const bool det = g_detail >= 0;
-    if (det && g_detail != 1) Txt(g, TR(kCardTitle[g_detail]), 28, true, cText, RectF(154.0f, -66.0f, 700.0f, 46.0f));   // égaliseur : pas de titre à côté du bouton retour
+    if (det) { if (g_detail != 1) Txt(g, TR(kCardTitle[g_detail]), 28, true, cText, RectF(154.0f, -66.0f, 700.0f, 46.0f)); }   // égaliseur : aucun titre à côté du bouton retour
     else     DrawTitleWave(g);
     {
         const REAL xe = (REAL)(kClientW - 190);
@@ -4084,14 +4082,15 @@ static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text, bool compac
 
 // Bouton avec une petite icône (dessinée par ic) suivie du texte, le tout centré
 template <class F>
-static void DrawIconBtn(Graphics& g, int id, const wchar_t* text, F ic, bool iconLeft = false)   // iconLeft : logo collé à gauche, texte centré dans tout le bouton
+static void DrawIconBtn(Graphics& g, int id, const wchar_t* text, F ic, int iconLeft = 0)   // 1 : logo collé à gauche ; 2 : texte centré dans le bouton, logo juste avant le texte   // iconLeft : logo collé à gauche, texte centré dans tout le bouton
 {
     const RECT& r = *BtnRect(id);
     DrawBtn(g, id, L"", 0);
     const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
     if (iconLeft) {
         Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
-        ic(g, p, (float)r.left + 24.0f, (float)(r.top + r.bottom) * 0.5f);
+        const float icx = iconLeft == 2 ? (float)(r.left + r.right) * 0.5f - TextW(g, text, 14, true) * 0.5f - 18.0f : (float)r.left + 24.0f;
+        ic(g, p, icx, (float)(r.top + r.bottom) * 0.5f);
         Txt(g, text, 14, true, tc, RF(r), StringAlignmentCenter);
         return;
     }
@@ -4136,11 +4135,16 @@ static void DrawEqPanel(Graphics& g)
         gg.DrawCurve(&p, pts, 7, 0.5f);
     }, true);
 
-    if (!g_showCurve) {
-        const Pen vd(Color(110, 184, 180, 214), 1.5f);
-        g.DrawLine(&vd, (REAL)kEqVDiv1, (REAL)kEqRow2Y + 4.0f, (REAL)kEqVDiv1, (REAL)kEqRow2Y + 56.0f);
-        Txt(g, TR(L"Correction automatique"), 12, false, cMuted, RectF((REAL)kRcAuto.left, (REAL)kEqRow2Y, 260.0f, 20.0f));
-    } else {
+    if (g_showCurve) {
+        {   // S'écouter (comme dans l'onglet Micro)
+            const bool en = IsEnabled(B_LISTEN), hot = en && g_hot == B_LISTEN, down = hot && g_down == B_LISTEN;
+            Color fill = !en ? Color(24, 255, 255, 255)
+                       : g_listen ? (down ? Color(255, 20, 60, 38) : hot ? Color(255, 36, 96, 62) : Color(255, 28, 78, 50))
+                       : (down ? Color(70, 0, 0, 0) : hot ? Color(80, 255, 255, 255) : cCard);
+            FillRound(g, RF(kRcListen), 10, fill);
+            Txt(g, g_listen ? TR(L"S'écouter : activé") : TR(L"S'écouter : désactivé"), 14, true,
+                !en ? Color(120, 255, 255, 255) : g_listen ? cGreen : cText, RF(kRcListen), StringAlignmentCenter);
+        }
         wchar_t info[96];
         const LONG fr = g_sp ? g_sp->speechFrames : 0;
         if (fr < 20) StringCchCopyW(info, 96, TR(L"Parle pour analyser ta voix"));
@@ -4162,8 +4166,8 @@ static void DrawEqPanel(Graphics& g)
         g.DrawLine(&vd, (REAL)kEqVDiv2, (REAL)kEqBarY + 4.0f, (REAL)kEqVDiv2, (REAL)kEqBarY + 54.0f);
     }
 
-    DrawBtn(g, B_AUTOEQ, L"Auto-EQ", 1);
-    {   // force de l'Auto-EQ (curseur horizontal 0..100 %)
+    if (g_showCurve) DrawBtn(g, B_AUTOEQ, L"Auto-EQ", 1);
+    if (g_showCurve) {   // force de l'Auto-EQ (curseur horizontal 0..100 %)
         const RECT& r = kRcEqStr;
         const bool hot = g_hot == B_EQSTR || g_dragStr;
         wchar_t t[32];
@@ -4215,13 +4219,13 @@ static void DrawEqPanel(Graphics& g)
             for (float d = -150.0f; d <= -25.0f; d += 5.0f) v.push_back(pt(rm - hw, d + o));   // bord intérieur
             gg.DrawPolygon(&p, v.data(), (INT)v.size());
         }
-    }, true);
+    }, 2);
     DrawIconBtn(g, B_PRESETSAVE, TR(L"Enregistrer le preset"), [](Graphics& gg, Pen& p, float cx, float cy) {
         GraphicsPath path; RoundPath(path, RectF(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f), 2.5f);   // disquette
         gg.DrawPath(&p, &path);
         gg.DrawRectangle(&p, cx - 4.5f, cy - 8.0f, 9.0f, 5.0f);
         gg.DrawRectangle(&p, cx - 5.0f, cy + 1.0f, 10.0f, 7.0f);
-    }, true);
+    }, 2);
 }
 
 static std::wstring HotkeyText(UINT mods, UINT vk);
@@ -4760,11 +4764,6 @@ static void DrawSoundboard(Graphics& g)
 
 static void PaintAll(Graphics& g)
 {
-    {   // paramètres de l'égaliseur : pas de « SpectrAPO » dans la barre de titre
-        static int s_cap = -1;
-        const int want = (g_detail == 1) ? 0 : 1;
-        if (g_hwnd && want != s_cap) { s_cap = want; SetWindowTextW(g_hwnd, want ? L"SpectrAPO" : L""); }
-    }
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
     DrawHeader(g);
