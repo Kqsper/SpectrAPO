@@ -28,6 +28,8 @@
 #include <cmath>
 #include <initializer_list>
 
+#include "../common/MicLevelShared.h"   // niveau du micro après traitement (écrit par l'APO)
+
 #pragma comment(lib, "version.lib")
 #pragma comment(lib, "advapi32.lib")
 
@@ -79,6 +81,8 @@ static IAudioMeterInformation* g_mixEpm = nullptr;   // niveau de la sortie (apr
 static std::wstring            g_mixMicGuid;         // micro choisi dans SpectrAPO ("{GUID}", renseigné par l'interface avant MixStart) ; vide = pas de carte Micro
 static IAudioEndpointVolume*   g_mixMicEpv = nullptr;   // volume / muet du micro
 static IAudioMeterInformation* g_mixMicEpm = nullptr;    // niveau du micro
+static MicLevel*               g_mixLv = nullptr;        // level.bin : crête de la voix APRÈS le traitement SpectrAPO (écrite par l'APO)
+static HANDLE                  g_mixLvFile = nullptr, g_mixLvMap = nullptr;
 static std::set<std::wstring>  g_mixHidden;          // applications masquées (clé = .exe en minuscules), mémorisées dans le registre
 static std::atomic<bool>   g_mixPending{ false };   // un WM_MIXCHANGED est déjà en attente (évite d'inonder la fenêtre)
 
@@ -318,6 +322,13 @@ static void MixClear()
     if (g_mixMicEpm) { g_mixMicEpm->Release(); g_mixMicEpm = nullptr; }
     if (g_mixMicEpv) { g_mixMicEpv->Release(); g_mixMicEpv = nullptr; }
 }
+static void MixLvOpen() { if (!g_mixLv) g_mixLv = MicLevelOpen(&g_mixLvFile, &g_mixLvMap); }
+static void MixLvClose()
+{
+    if (g_mixLv) { UnmapViewOfFile((void*)g_mixLv); g_mixLv = nullptr; }
+    if (g_mixLvMap) { CloseHandle(g_mixLvMap); g_mixLvMap = nullptr; }
+    if (g_mixLvFile) { CloseHandle(g_mixLvFile); g_mixLvFile = nullptr; }
+}
 
 // Certaines applications (Discord, OBS...) ouvrent une session « miroir » : son compteur reproduit le niveau de TOUTE la sortie au lieu du leur.
 // On les reconnaît ainsi : une application dont le niveau brut reste nettement sous celui de la sortie alors que du son sort (< 30 %) est
@@ -354,7 +365,16 @@ static void MixReadState(int keepVol, bool full = false)
                 g_mixMicEpv->GetMasterVolumeLevelScalar(&pv); g_mixMicEpv->GetMute(&mm);
                 if ((int)i != keepVol) { a.volume = std::min(1.0f, pv); a.muted = mm != FALSE; }
             }
-            if (g_mixMicEpm) g_mixMicEpm->GetPeakValue(&peak);
+            // Niveau de la voix APRÈS le traitement SpectrAPO (réducteur de bruit, noise gate, égaliseur, compresseur, effets...) : l'APO écrit la crête
+            // de chaque bloc dans level.bin. Tant qu'il écrit (moins de 0,4 s), c'est ce niveau qui est montré ; sinon (APO non installé sur ce micro, ou
+            // micro pas encore capturé), on retombe sur le compteur de Windows, qui mesure le micro AVANT le traitement.
+            float raw = 0.0f;
+            if (g_mixMicEpm) g_mixMicEpm->GetPeakValue(&raw);
+            peak = raw;
+            if (g_mixLv && g_mixLv->magic == MICLEVEL_MAGIC) {
+                const LONG tk = g_mixLv->tick;
+                if (tk != 0 && (DWORD)(GetTickCount() - (DWORD)tk) < 400) { peak = g_mixLv->peak; g_mixLv->peak = 0.0f; }
+            }
         } else {
             float vmax = 0.0f;
             bool allMuted = !a.sess.empty();
@@ -644,6 +664,7 @@ static void MixStart(HWND hwnd)
         g_mixEnum->RegisterEndpointNotificationCallback(MixNc());
     }
     g_mixPending = false;
+    MixLvOpen();
     MixRefresh();
 }
 
@@ -662,5 +683,6 @@ static void MixStop()
     }
     if (g_mixNotif) { g_mixNotif->Release(); g_mixNotif = nullptr; }
     g_mixNames.clear();
+    MixLvClose();
     g_mixPending = false;
 }

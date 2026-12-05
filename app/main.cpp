@@ -2411,8 +2411,10 @@ static const int kMixTop = 66, kMixCardW = 126, kMixPitch = 140, kMixVis = 8, kM
 
 static RECT MixDevRect() { RECT r = { 24, 10, 544, 48 }; return r; }                 // carte « Sortie audio » (courte)
 static RECT MixHiddenRect() { RECT r = { 560, 10, 800, 48 }; return r; }             // bouton « Applications masquées » (à droite, avec un espace)
-// Carte « Micro » : toujours la première, à gauche, fixe (elle ne défile pas) ; un peu plus d'espace la sépare des cartes des applications.
-static const int kMixMicGap = 24;
+// Carte « Micro » : toujours la première, tout à gauche, fixe (elle ne défile pas), à 50 px de la carte des onglets. Les cartes des applications restent
+// centrées dans le logiciel comme si le micro n'existait pas ; seulement quand elles sont trop nombreuses pour tenir à côté du micro, elles s'arrêtent
+// à kMixMicGap de la carte du micro (au lieu de passer dessous).
+static const int kMixMicOffset = 50, kMixMicGap = 24;
 static bool MixHasMic() { return !g_mixApps.empty() && g_mixApps[0].mic; }
 static int  MixPinned() { return MixHasMic() ? 1 : 0; }                                   // nombre de cartes fixes (micro)
 static int  MixShown()                                                                     // nombre d'emplacements affichés (micro compris)
@@ -2429,11 +2431,14 @@ static int  MixSlotApp(int v)                                                   
 static RECT MixCardRect(int vis)
 {
     // les cartes sont toujours centrées dans le logiciel (recentrées automatiquement quand une application apparaît ou disparaît)
-    const int shown = std::max(1, MixShown());
-    const int gap = (MixHasMic() && shown > 1) ? kMixMicGap : 0;
-    const int total = shown * kMixPitch - (kMixPitch - kMixCardW) + gap;
-    RECT r; r.left = 24 + (1128 - total) / 2 + vis * kMixPitch + ((MixHasMic() && vis >= 1) ? kMixMicGap : 0);
-    r.top = kMixTop; r.right = r.left + kMixCardW; r.bottom = r.top + kMixCardH; return r;
+    RECT r; r.top = kMixTop; r.bottom = r.top + kMixCardH;
+    const int m = MixPinned();
+    if (m && vis == 0) { r.left = kRcSide.right + kMixMicOffset; r.right = r.left + kMixCardW; return r; }   // micro : tout à gauche, 50 px après la carte des onglets
+    const int napps = std::max(1, MixShown() - m);   // le micro n'est pas compté dans le centrage
+    const int total = napps * kMixPitch - (kMixPitch - kMixCardW);
+    int left = 24 + (1128 - total) / 2;
+    if (m) left = std::max(left, kRcSide.right + kMixMicOffset + kMixCardW + kMixMicGap);
+    r.left = left + (vis - m) * kMixPitch; r.right = r.left + kMixCardW; return r;
 }
 static int  MixTrackTop(const RECT& c) { return c.top + 146; }       // haut de la course du curseur vertical (100 %)
 static int  MixTrackBot(const RECT& c) { return c.bottom - 136; }    // bas de la course (0 %)
@@ -4281,7 +4286,7 @@ static void DrawMixPage(Graphics& g)
     const int pinned = MixPinned();
     const int n = (int)MixVisible().size() - pinned, vis = MixShown();   // n : cartes d'applications (hors micro)
     if (n == 0) {
-        const float tx = pinned ? 24.0f + (float)(kMixCardW + kMixMicGap) : 24.0f;
+        const float tx = pinned ? (float)(kRcSide.right + kMixMicOffset + kMixCardW + kMixMicGap) : 24.0f;
         Txt(g, g_mixHidden.empty() ? TR(L"Aucune application n'utilise le son pour le moment.") : TR(L"Toutes les applications sont masquées."), 14, false, cMuted, RectF(tx, (REAL)kMixTop, 1152.0f - tx, 80.0f), StringAlignmentCenter);
         if (!pinned) return;
     }
