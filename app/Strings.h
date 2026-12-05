@@ -114,6 +114,12 @@ static const SpectrTrRow kAppTr[] = {
       L"Hör deine Stimme live mit den Plugins (Kopfhörer empfohlen, um Echo zu vermeiden)." },
     { L"TRAITEMENT DE LA VOIX", L"VOICE PROCESSING", L"PROCESAMIENTO DE VOZ", L"STIMMBEARBEITUNG" },
     { L"EFFETS", L"EFFECTS", L"EFECTOS", L"EFFEKTE" },
+    { L"Effets", L"Effects", L"Efectos", L"Effekte" },
+    { L"Applications masquées", L"Hidden applications", L"Aplicaciones ocultas", L"Ausgeblendete Apps" },
+    { L"Aucune application masquée", L"No hidden applications", L"Ninguna aplicación oculta", L"Keine ausgeblendeten Apps" },
+    { L"Tout afficher", L"Show all", L"Mostrar todo", L"Alle anzeigen" },
+    { L"Volume Windows", L"Windows volume", L"Volumen de Windows", L"Windows-Lautstärke" },
+    { L"Toutes les applications sont masquées.", L"All applications are hidden.", L"Todas las aplicaciones están ocultas.", L"Alle Apps sind ausgeblendet." },
     { L"PLUGINS AJOUTÉS (.dll)", L"ADDED PLUGINS (.dll)", L"PLUGINS AÑADIDOS (.dll)", L"HINZUGEFÜGTE PLUGINS (.dll)" },
     { L"Aucun plugin ajouté.", L"No plugin added.", L"Ningún plugin añadido.", L"Kein Plugin hinzugefügt." },
     { L"actif", L"active", L"activo", L"aktiv" },
@@ -270,6 +276,13 @@ static const SpectrTrRow kAppTr[] = {
     { L"du son 9", L"sound 9", L"del sonido 9", L"Sound 9" },
     { L"Raccourci du son 10", L"Sound 10 shortcut", L"Atajo del sonido 10", L"Hotkey für Sound 10" },
     { L"du son 10", L"sound 10", L"del sonido 10", L"Sound 10" },
+    { L"Mixeur", L"Mixer", L"Mezclador", L"Mixer" },
+    { L"Sortie audio", L"Audio output", L"Salida de audio", L"Audioausgabe" },
+    { L"Par défaut de Windows", L"Windows default", L"Predeterminada de Windows", L"Windows-Standard" },
+    { L"Sortie par défaut de Windows", L"Windows default output", L"Salida predeterminada de Windows", L"Windows-Standardausgabe" },
+    { L"Sons système", L"System sounds", L"Sonidos del sistema", L"Systemklänge" },
+    { L"Aucune application n'utilise le son pour le moment.", L"No application is using sound right now.", L"Ninguna aplicación está usando sonido ahora mismo.", L"Derzeit gibt keine Anwendung Ton wieder." },
+    { L"Aucune sortie audio détectée", L"No audio output found", L"No se ha detectado ninguna salida de audio", L"Keine Audioausgabe gefunden" },
 };
 
 static const wchar_t* TR(const wchar_t* fr) { return SpectrTr(kAppTr, sizeof(kAppTr) / sizeof(kAppTr[0]), fr); }

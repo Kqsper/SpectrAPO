@@ -36,6 +36,7 @@ jobs:
           }
 
       - name: Configure (x64)
+        shell: bash
         run: cmake -B build -A x64 ${{ steps.ver.outputs.args }}
 
       - name: Build (Release)
