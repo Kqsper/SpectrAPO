@@ -2161,7 +2161,7 @@ static void Layout(float lw, float lh)
     // bloc 0 : bouton « Micro » (sous le titre) + panneau déplié par-dessus le contenu
     P(kRcSide, -kSideW + 12, -kShiftY + 8, -12, CurBodyH() - 12);   // barre d'onglets (à gauche du contenu)
     for (int t = 0; t < 4; ++t) P(kRcTab[t], kRcSide.left + 10, kRcSide.top + 96 + t * 54, kRcSide.right - 10, kRcSide.top + 96 + t * 54 + 46);
-    P(kRcMicBtn,   24, 10, 420, 46);   // choix du micro (onglet « Micro »)
+    P(kRcMicBtn,   24, 10, 576, 46);   // choix du micro (onglet « Micro »)
     P(kRcMixBtn,   24, 52, 194, 88);   // bouton « Mixeur » : juste sous « Micro », même taille
     const int mS = kMixShift;           // les panneaux déroulants s'ouvrent sous le bouton « Mixeur »
     P(kRcMicPanel, 24, 52 + mS, 788, 214 + mS);
@@ -2185,12 +2185,13 @@ static void Layout(float lw, float lh)
     const int v0 = kTop, v1 = v0 + kHv + kGap, v2 = v1 + kHv + kGap;
     for (int k = 0; k < 11; ++k) P(kRcCard[k], 0, 0, 0, 0);   // seules les cartes de l'onglet affiché ont une place
     if (g_tab == TAB_MIC) {   // onglet « Micro » : 3 colonnes x 2 lignes
-        P(kRcCard[0], cAl, v0, cAr, v0 + kHv);   // Gain
-        P(kRcCard[1], cBl, v0, cBr, v0 + kHv);   // Égaliseur
-        P(kRcCard[6], cCl, v0, cCr, v0 + kHv);   // Compresseur
-        P(kRcCard[5], cAl, v1, cAr, v1 + kHv);   // De-esser
-        P(kRcCard[8], cBl, v1, cBr, v1 + kHv);   // Suppression du bruit (RNNoise)
-        P(kRcCard[7], cCl, v1, cCr, v1 + kHv);   // Noise Gate
+        const int mAl = 24, mAr = 576, mBl = 600, mBr = 1152;   // 2 colonnes x 3 lignes
+        P(kRcCard[0], mAl, v0, mAr, v0 + kHv);   // Gain
+        P(kRcCard[1], mBl, v0, mBr, v0 + kHv);   // Égaliseur
+        P(kRcCard[5], mAl, v1, mAr, v1 + kHv);   // De-esser
+        P(kRcCard[8], mBl, v1, mBr, v1 + kHv);   // Suppression du bruit (RNNoise)
+        P(kRcCard[6], mAl, v2, mAr, v2 + kHv);   // Compresseur
+        P(kRcCard[7], mBl, v2, mBr, v2 + kHv);   // Noise Gate
     } else if (g_tab == TAB_FX) {   // onglet « Effets »
         P(kRcCard[4],  cAl, v0, cAr, v0 + kHp);  // Pitch
         P(kRcCard[3],  cBl, v0, cBr, v0 + kHv);  // Delay
@@ -2202,10 +2203,10 @@ static void Layout(float lw, float lh)
     {
         const int gx0 = (int)kSecX[0], gy0 = (int)kSecY[0];
         kGainCx = gx0 + 52; kGainCy = gy0 + 46;
-        kRcGainTog = { gx0 + 252, gy0 + 32, gx0 + 318, gy0 + 60 };
+        kRcGainTog = { kRcCard[0].right - 108, gy0 + 32, kRcCard[0].right - 42, gy0 + 60 };
         const int ex0 = (int)kSecX[1], ey0 = (int)kSecY[1];
         kEqCx = ex0 + 52; kEqCy = ey0 + 46;
-        kRcEqTog = { ex0 + 252, ey0 + 32, ex0 + 318, ey0 + 60 };
+        kRcEqTog = { kRcCard[1].right - 108, ey0 + 32, kRcCard[1].right - 42, ey0 + 60 };
         const int rx0 = (int)kSecX[2], ry0 = (int)kSecY[2];
         kRevCx = rx0 + 52; kRevCy = ry0 + 46;
         kRcRevTog = { rx0 + 200, ry0 + 32, rx0 + 266, ry0 + 60 };
@@ -2229,16 +2230,16 @@ static void Layout(float lw, float lh)
         kRcVibHk  = { vx0 + 272, vy0 + 32, vx0 + 348, vy0 + 60 };
         const int sx0 = (int)kSecX[5], sy0 = (int)kSecY[5];
         kDesCx = sx0 + 52; kDesCy = sy0 + 46;
-        kRcDesTog = { sx0 + 252, sy0 + 32, sx0 + 318, sy0 + 60 };
+        kRcDesTog = { kRcCard[5].right - 108, sy0 + 32, kRcCard[5].right - 42, sy0 + 60 };
         const int cx0 = (int)kSecX[6], cy0 = (int)kSecY[6];
         kCompCx = cx0 + 52; kCompCy = cy0 + 46;
-        kRcCompTog = { cx0 + 252, cy0 + 32, cx0 + 318, cy0 + 60 };
+        kRcCompTog = { kRcCard[6].right - 108, cy0 + 32, kRcCard[6].right - 42, cy0 + 60 };
         const int nx0 = (int)kSecX[7], ny0 = (int)kSecY[7];
         kNgCx = nx0 + 52; kNgCy = ny0 + 46;
-        kRcNgTog = { nx0 + 252, ny0 + 32, nx0 + 318, ny0 + 60 };
+        kRcNgTog = { kRcCard[7].right - 108, ny0 + 32, kRcCard[7].right - 42, ny0 + 60 };
         const int zx0 = (int)kSecX[8], zy0 = (int)kSecY[8];
         kNsCx = zx0 + 52; kNsCy = zy0 + 46;
-        kRcNsTog = { zx0 + 252, zy0 + 32, zx0 + 318, zy0 + 60 };
+        kRcNsTog = { kRcCard[8].right - 108, zy0 + 32, kRcCard[8].right - 42, zy0 + 60 };
         {   // numéro d'ordre : juste SOUS le bouton « Actif / Inactif » de chaque carte (même largeur)
             const RECT* tg[11] = { &kRcGainTog, &kRcEqTog, &kRcRevTog, &kRcDelTog, &kRcPitTog, &kRcDesTog, &kRcCompTog, &kRcNgTog, &kRcNsTog, &kRcMegTog, &kRcVibTog };
             for (int k = 0; k < 11; ++k) {
@@ -2246,7 +2247,8 @@ static void Layout(float lw, float lh)
                 kRcOrd[k] = { tg[k]->left, tg[k]->bottom + gap, tg[k]->right, tg[k]->bottom + gap + 18 };
             }
         }
-        P(kRcOrdBtn, cCr - 220, kTop - 28, cCr, kTop - 4);   // à droite du titre « TRAITEMENT DE LA VOIX »
+        if (g_tab == TAB_MIC && g_detail < 0) P(kRcOrdBtn, cCr - 230, 10, cCr, 46);   // onglet Micro : à droite du choix du micro
+        else P(kRcOrdBtn, cCr - 220, kTop - 28, cCr, kTop - 4);   // à droite du titre de la section
     }
     // Vue « paramètres » : la carte ouverte devient la carte résumé de la colonne de droite ; les autres cartes disparaissent
     if (g_detail >= 0) P(kRcCard[g_detail], cCl, kTop, cCr, kTop + kHv);
@@ -2317,19 +2319,22 @@ static void Layout(float lw, float lh)
         P(kRcEqPanel, PL, T, PR, cur + 40 + 14);
     }
     // bloc 5 (tout en bas) : plugins ajoutés (.dll), sur toute la largeur
-    const int listTop = v1 + kHv + 40;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
+    const int listTop = (g_tab == TAB_MIC ? v2 : v1) + kHv + 40;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
     {   // la liste ne prend que la place nécessaire (réduite par le bas) ; si la fenêtre est agrandie, elle suit et affiche plus de lignes
         const int avail = std::max(1, ((int)lh - (listTop + 10 + 34 + 24)) / kRowH), cnt = (int)g_manual.size();   // la liste remplit la place restante de l'onglet
         g_rowsVis = cnt == 0 ? 2 : std::max(1, std::min(cnt, avail));
         const int maxScroll = std::max(0, cnt - g_rowsVis);
         if (g_scroll > maxScroll) g_scroll = maxScroll;
     }
-    P(kRcList,   24,  listTop, 756, listTop + g_rowsVis * kRowH);
+    P(kRcList,   24,  listTop, 1152, listTop + g_rowsVis * kRowH);
     const int by = listTop + g_rowsVis * kRowH + 10;
-    P(kRcAdd,    24,  by, 198, by + 34);
-    P(kRcOpen,   210, by, 384, by + 34);
-    P(kRcToggle, 396, by, 570, by + 34);
-    P(kRcRemove, 582, by, 756, by + 34);
+    P(kRcAdd,    24,  by, 250, by + 40);
+    if (g_manual.empty()) { P(kRcOpen, 0, 0, 0, 0); P(kRcToggle, 0, 0, 0, 0); P(kRcRemove, 0, 0, 0, 0); }   // aucun plugin ajouté : pas de boutons Ouvrir / On-Off / Retirer
+    else {
+        P(kRcOpen,   262, by, 436, by + 40);
+        P(kRcToggle, 448, by, 622, by + 40);
+        P(kRcRemove, 634, by, 808, by + 40);
+    }
     const int sbTop = kTop;   // carte Soundboard : sous la liste des plugins ajoutés (et sous la colonne « Effets »)
     P(kRcSb, 24, sbTop, 1152, sbTop + SbCardH());
     P(kRcSbRec, 1152 - 220, sbTop + SbCardH() + 8, 1152, sbTop + SbCardH() + 8 + 32);   // juste sous la carte Soundboard, alignée à droite
@@ -3625,7 +3630,7 @@ static void DrawTitleWave(Graphics& g)
 static void DrawHeader(Graphics& g)
 {
     const bool det = g_detail >= 0;
-    if (det) { if (g_detail != 1) Txt(g, TR(kCardTitle[g_detail]), 28, true, cText, RectF(154.0f, -66.0f, 700.0f, 46.0f)); }   // égaliseur : aucun titre à côté du bouton retour
+    if (det) { if (g_detail == 5 || g_detail == 6 || g_detail == 7 || g_detail == 8) Txt(g, TR(kCardTitle[g_detail]), 28, true, cText, RectF(154.0f, -66.0f, 700.0f, 46.0f)); }   // pas de titre à côté du bouton retour pour Gain, Égaliseur, Reverb, Delay, Pitch, Mégaphone, Vibrato
     else     DrawTitleWave(g);
     {
         const REAL xe = (REAL)(kClientW - 190);
@@ -4783,11 +4788,21 @@ static void PaintAll(Graphics& g)
     } else {
         // Plugins intégrés (traitement de la voix)
         Txt(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true, cMuted, RectF((REAL)kRcCard[0].left, (REAL)kRcCard[0].top - 20, 300, 16));
+        {   // fine ligne à droite du titre de section
+            const Pen ln(Color(60, 184, 180, 214), 1.0f);
+            const float lx = (float)kRcCard[0].left + TextW(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true) + 14.0f, ly = (float)kRcCard[0].top - 12.0f;
+            g.DrawLine(&ln, lx, ly, (float)kRcCard[1].right - 6.0f, ly);
+        }
         DrawBtn(g, B_ORDBTN, TR(L"Ordre d'application"), 0);
         for (int k : kMicCards) DrawCard(g, k);
 
         // Plugins ajoutés à la main
         Txt(g, TR(L"PLUGINS AJOUTÉS (.dll)"), 11, true, cMuted, RectF((REAL)kRcList.left, (REAL)kRcList.top - 20, 300, 16));
+        {
+            const Pen ln(Color(60, 184, 180, 214), 1.0f);
+            const float lx = (float)kRcList.left + TextW(g, TR(L"PLUGINS AJOUTÉS (.dll)"), 11, true) + 14.0f, ly = (float)kRcList.top - 12.0f;
+            g.DrawLine(&ln, lx, ly, (float)kRcList.right - 6.0f, ly);
+        }
         FillRound(g, RF(kRcList), 12, cCard);
         if (g_manual.empty()) {
             Txt(g, TR(L"Aucun plugin ajouté."), 13, false, Color(255, 176, 172, 208), RF(kRcList), StringAlignmentCenter);
@@ -4811,9 +4826,11 @@ static void PaintAll(Graphics& g)
             g.Restore(st);
         }
         DrawBtn(g, B_ADD, TR(L"Ajouter un plugin"), 3);
-        DrawBtn(g, B_OPEN, TR(L"Ouvrir"), 0);
-        DrawBtn(g, B_TOGGLE, L"On / Off", 0);
-        DrawBtn(g, B_REMOVE, TR(L"Retirer"), 2);
+        if (!g_manual.empty()) {   // visibles seulement si un plugin a été ajouté
+            DrawBtn(g, B_OPEN, TR(L"Ouvrir"), 0);
+            DrawBtn(g, B_TOGGLE, L"On / Off", 0);
+            DrawBtn(g, B_REMOVE, TR(L"Retirer"), 2);
+        }
     }
 
     // (plus de texte d'état sous les plugins intégrés ; les messages restent dans spectrapo.log)
