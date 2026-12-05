@@ -1854,7 +1854,7 @@ static const int kBaseH = 786;          // hauteur du contenu sans la soundboard
 static const int kClientW = 1176, kClientH = 1016 + kMixShift;   // + la carte Soundboard sous les plugins ajoutés
 static const int kShiftY = 72;          // hauteur de l'en-tête : le contenu est décalé vers le bas, l'en-tête a des coordonnées y négatives      // 2 colonnes « Traitement de la voix » + 1 colonne « Effets » à droite
 static const int kClientWEq = kClientW;      // le panneau de l'égaliseur est maintenant la vue « paramètres » de sa carte : plus d'élargissement           // largeur du contenu quand l'égaliseur est ouvert (panneau à droite)
-static const int kEqOx = 0, kEqT = 78;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
+static const int kEqOx = 0, kEqT = 28;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
 static ULONG_PTR g_gdipToken;
 
 // Positions des éléments : recalculées par Layout() à chaque changement de taille de fenêtre.
@@ -2250,6 +2250,7 @@ static void Layout(float lw, float lh)
     }
     // Vue « paramètres » : la carte ouverte devient la carte résumé de la colonne de droite ; les autres cartes disparaissent
     if (g_detail >= 0) P(kRcCard[g_detail], cCl, kTop, cCr, kTop + kHv);
+    if (g_detail == 1) P(kRcCard[1], 0, 0, 0, 0);   // égaliseur : pas de carte résumé à droite
     {   // les logos (sans rond) sont en bas à droite de leur carte
         int* icx[11] = { &kGainCx, &kEqCx, &kRevCx, &kDelCx, &kPitCx, &kDesCx, &kCompCx, &kNgCx, &kNsCx, &kMegCx, &kVibCx };
         int* icy[11] = { &kGainCy, &kEqCy, &kRevCy, &kDelCy, &kPitCy, &kDesCy, &kCompCy, &kNgCy, &kNsCy, &kMegCy, &kVibCy };
@@ -2259,6 +2260,7 @@ static void Layout(float lw, float lh)
         for (int i = 0; i < 8; ++i) P(kRcPar[i], 24, kTop + i * 110, 756, kTop + i * 110 + 96);
         int by = kTop + kHv + 16;
         P(kRcDTog, cCl, by, cCr, by + 50); by += 62;
+        if (g_detail == 1) P(kRcDTog, 0, 0, 0, 0);   // égaliseur : pas de bouton Désactiver à droite
         P(kRcDOrd, 0, 0, 0, 0);   // bouton « Ordre N » supprimé de la vue paramètres
         const int nhk = DetailHkCount(g_detail);
         P(kRcDHk0, cCl, by, cCr, by + 50); if (nhk >= 1) by += 62;
@@ -3889,10 +3891,10 @@ static void DrawDetail(Graphics& g)
     const int k = g_detail;
     const int slot = *BuiltinSlotVar(k);
     const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
-    DrawCard(g, k);
+    if (k != 1) DrawCard(g, k);   // égaliseur : plus de carte résumé à droite
     int n = 0; const ParDesc* d = DetailPars(k, &n);
     for (int i = 0; i < n; ++i) DrawParCard(g, k, i, d[i]);
-    DrawBtn(g, B_DTOG, on ? TR(L"Désactiver") : TR(L"Activer"), on ? 2 : 1);
+    if (k != 1) DrawBtn(g, B_DTOG, on ? TR(L"Désactiver") : TR(L"Activer"), on ? 2 : 1);   // égaliseur : l'activation est sur la pastille de l'en-tête
     for (int h = 0; h < 2; ++h) {
         const int hk = DetailHk(k, h);
         if (hk < 0) continue;
@@ -4066,12 +4068,12 @@ static void DrawEqSliders(Graphics& g)
 }
 
 // Bouton déroulant : texte à gauche + triangle à droite (même fond que les autres boutons)
-static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text)
+static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text, bool small = false)
 {
     const RECT& r = *BtnRect(id);
     DrawBtn(g, id, L"", 0);
     const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
-    Txt(g, text, 13, true, tc, RectF((REAL)r.left + 14, (REAL)r.top, (REAL)(r.right - r.left - 40), (REAL)(r.bottom - r.top)));
+    Txt(g, text, small ? 12.0f : 13.0f, !small, tc, RectF((REAL)r.left + 14, (REAL)r.top, (REAL)(r.right - r.left - 40), (REAL)(r.bottom - r.top)));
     const float cx = (float)r.right - 20.0f, cy = (float)(r.top + r.bottom) * 0.5f;
     PointF tri[3] = { PointF(cx - 5.5f, cy - 3.0f), PointF(cx + 5.5f, cy - 3.0f), PointF(cx, cy + 4.0f) };
     SolidBrush b(tc);
@@ -4080,11 +4082,17 @@ static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text)
 
 // Bouton avec une petite icône (dessinée par ic) suivie du texte, le tout centré
 template <class F>
-static void DrawIconBtn(Graphics& g, int id, const wchar_t* text, F ic)
+static void DrawIconBtn(Graphics& g, int id, const wchar_t* text, F ic, bool iconLeft = false)   // iconLeft : logo collé à gauche, texte centré dans tout le bouton
 {
     const RECT& r = *BtnRect(id);
     DrawBtn(g, id, L"", 0);
     const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
+    if (iconLeft) {
+        Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+        ic(g, p, (float)r.left + 24.0f, (float)(r.top + r.bottom) * 0.5f);
+        Txt(g, text, 14, true, tc, RF(r), StringAlignmentCenter);
+        return;
+    }
     const float tw = TextW(g, text, 14, true), total = 20.0f + 9.0f + tw;
     const float x0 = (float)(r.left + r.right) * 0.5f - total * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
     Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
@@ -4124,7 +4132,7 @@ static void DrawEqPanel(Graphics& g)
         PointF pts[7];   // petite onde
         for (int i = 0; i < 7; ++i) { const float u = (float)i / 6.0f; pts[i] = PointF(cx - 9.0f + u * 18.0f, cy - sinf(u * 6.2831853f) * 5.0f); }
         gg.DrawCurve(&p, pts, 7, 0.5f);
-    });
+    }, true);
 
     if (!g_showCurve) {
         const Pen vd(Color(110, 184, 180, 214), 1.5f);
@@ -4136,7 +4144,8 @@ static void DrawEqPanel(Graphics& g)
         if (fr < 20) StringCchCopyW(info, 96, TR(L"Parle pour analyser ta voix"));
         else         StringCchPrintfW(info, 96, TR(L"Voix analysée : %d s"), (int)(fr * EQ_FRAME_SEC));
         Txt(g, info, 13, false, Color(255, 138, 145, 160), RectF((REAL)kRcEqInfo.left + 16.0f, (REAL)kRcEqInfo.top, (REAL)(kRcEqInfo.right - kRcEqInfo.left - 16), (REAL)(kRcEqInfo.bottom - kRcEqInfo.top)));
-        DrawBtn(g, B_EQFORGET, TR(L"Oublier voix"), 0);
+        DrawBtn(g, B_EQFORGET, L"", 0);
+        Txt(g, TR(L"Oublier voix"), 12, false, IsEnabled(B_EQFORGET) ? cText : Color(120, 255, 255, 255), RF(kRcEqForget), StringAlignmentCenter);
 
         // barre au-dessus de la courbe : profil vocal, profil micro, correction automatique
         Txt(g, TR(L"Profil vocal"), 12, false, cMuted, RectF((REAL)kRcEqVox.left, (REAL)kEqBarY, 160.0f, 20.0f));
@@ -4144,9 +4153,9 @@ static void DrawEqPanel(Graphics& g)
         Txt(g, TR(L"Correction automatique"), 12, false, cMuted, RectF((REAL)kRcAuto.left, (REAL)kEqBarY, 260.0f, 20.0f));
         wchar_t t[96];
         StringCchPrintfW(t, 96, TR(L"Voix : %s"), TR(kEqVoiceName[g_vox]));
-        DrawEqDropdown(g, B_EQVOX, t);
+        DrawEqDropdown(g, B_EQVOX, t, true);
         StringCchPrintfW(t, 96, TR(L"Micro : %s"), TR(kEqProfile[g_prof].name));
-        DrawEqDropdown(g, B_EQPROF, t);
+        DrawEqDropdown(g, B_EQPROF, t, true);
         const Pen vd(Color(110, 184, 180, 214), 1.5f);
         g.DrawLine(&vd, (REAL)kEqVDiv2, (REAL)kEqBarY + 4.0f, (REAL)kEqVDiv2, (REAL)kEqBarY + 54.0f);
     }
@@ -4191,12 +4200,16 @@ static void DrawEqPanel(Graphics& g)
 
     // Réinitialiser (EQ à zéro) / Enregistrer le preset
     DrawIconBtn(g, B_EQRESET, TR(L"Réinitialiser"), [](Graphics& gg, Pen& p, float cx, float cy) {
-        for (int k = 0; k < 2; ++k) {   // deux flèches en cercle
-            const float a0 = 20.0f + 180.0f * k, sw = 130.0f, a1 = (a0 + sw) * 0.0174532925f;
-            gg.DrawArc(&p, cx - 8.0f, cy - 8.0f, 16.0f, 16.0f, a0, sw);
-            const float ex = cx + 8.0f * cosf(a1), ey = cy + 8.0f * sinf(a1), tx = -sinf(a1), ty = cosf(a1), nx = cosf(a1), ny = sinf(a1);
-            gg.DrawLine(&p, ex, ey, ex - tx * 5.0f + nx * 3.5f, ey - ty * 5.0f + ny * 3.5f);
-            gg.DrawLine(&p, ex, ey, ex - tx * 5.0f - nx * 3.5f, ey - ty * 5.0f - ny * 3.5f);
+        Color col; p.GetColor(&col);
+        SolidBrush br(col);
+        const float r = 7.5f;
+        for (int k = 0; k < 2; ++k) {   // deux flèches courbes qui se suivent (symbole « actualiser »)
+            const float a0 = 205.0f + 180.0f * (float)k, sw = 120.0f, ae = (a0 + sw) * 0.0174532925f;
+            gg.DrawArc(&p, cx - r, cy - r, r * 2.0f, r * 2.0f, a0, sw);
+            const float ex = cx + r * cosf(ae), ey = cy + r * sinf(ae);   // bout de l'arc
+            const float tx = -sinf(ae), ty = cosf(ae), nx = cosf(ae), ny = sinf(ae);   // sens de rotation / rayon
+            PointF tri[3] = { PointF(ex + tx * 5.5f, ey + ty * 5.5f), PointF(ex + nx * 4.2f, ey + ny * 4.2f), PointF(ex - nx * 4.2f, ey - ny * 4.2f) };
+            gg.FillPolygon(&br, tri, 3);
         }
     });
     DrawIconBtn(g, B_PRESETSAVE, TR(L"Enregistrer le preset"), [](Graphics& gg, Pen& p, float cx, float cy) {
