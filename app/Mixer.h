@@ -83,6 +83,11 @@ static IAudioEndpointVolume*   g_mixMicEpv = nullptr;   // volume / muet du micr
 static IAudioMeterInformation* g_mixMicEpm = nullptr;    // niveau du micro
 static MicLevel*               g_mixLv = nullptr;        // level.bin : crête de la voix APRÈS le traitement SpectrAPO (écrite par l'APO)
 static HANDLE                  g_mixLvFile = nullptr, g_mixLvMap = nullptr;
+// Crête du micro TELLE QUE LA REÇOIVENT LES APPLICATIONS (Discord...) : le flux de capture « maintenu ouvert » par SpectrAPO (KeepAliveProc, main.cpp) reçoit
+// le son après tout le traitement (APO compris) et y publie le maximum de chaque bloc. Le mixeur lit et remet à 0.
+static std::atomic<float>      g_mixMicPeak{ 0.0f };
+static std::atomic<unsigned>   g_mixMicTick{ 0 };     // GetTickCount() de la dernière publication (0 = aucune)
+static std::atomic<bool>       g_mixMicFast{ false };  // mixeur affiché : le flux de capture est lu plus souvent
 static std::set<std::wstring>  g_mixHidden;          // applications masquées (clé = .exe en minuscules), mémorisées dans le registre
 static std::atomic<bool>   g_mixPending{ false };   // un WM_MIXCHANGED est déjà en attente (évite d'inonder la fenêtre)
 
@@ -371,7 +376,10 @@ static void MixReadState(int keepVol, bool full = false)
             float raw = 0.0f;
             if (g_mixMicEpm) g_mixMicEpm->GetPeakValue(&raw);
             peak = raw;
-            if (g_mixLv && g_mixLv->magic == MICLEVEL_MAGIC) {
+            const unsigned kt = g_mixMicTick.load();
+            if (kt != 0 && (DWORD)(GetTickCount() - (DWORD)kt) < 400) {
+                peak = g_mixMicPeak.exchange(0.0f);   // 1re source : le flux de capture, c'est-à-dire ce que reçoit Discord (après noise gate et tous les plugins)
+            } else if (g_mixLv && g_mixLv->magic == MICLEVEL_MAGIC) {
                 const LONG tk = g_mixLv->tick;
                 if (tk != 0 && (DWORD)(GetTickCount() - (DWORD)tk) < 400) { peak = g_mixLv->peak; g_mixLv->peak = 0.0f; }
             }
@@ -684,5 +692,6 @@ static void MixStop()
     if (g_mixNotif) { g_mixNotif->Release(); g_mixNotif = nullptr; }
     g_mixNames.clear();
     MixLvClose();
+    g_mixMicTick = 0; g_mixMicPeak = 0.0f;
     g_mixPending = false;
 }

@@ -947,6 +947,21 @@ static std::atomic<bool>  g_kaStop(false);
 static std::atomic<bool>  g_kaRunning(false);
 static std::wstring       g_kaGuid;
 
+// Crête (0..1) d'un bloc de capture reçu : float 32 bits (format du moteur audio en mode partagé) ou entier 16 bits
+static float KaPeakOf(const BYTE* d, UINT32 frames, const WAVEFORMATEX* w)
+{
+    const UINT32 n = frames * w->nChannels;
+    float pk = 0.0f;
+    if (w->wBitsPerSample == 32 && (w->wFormatTag == WAVE_FORMAT_IEEE_FLOAT || w->wFormatTag == WAVE_FORMAT_EXTENSIBLE)) {
+        const float* f = reinterpret_cast<const float*>(d);
+        for (UINT32 k = 0; k < n; ++k) { const float a = fabsf(f[k]); if (a > pk) pk = a; }
+    } else if (w->wBitsPerSample == 16) {
+        const int16_t* s = reinterpret_cast<const int16_t*>(d);
+        for (UINT32 k = 0; k < n; ++k) { const float a = fabsf((float)s[k]) / 32768.0f; if (a > pk) pk = a; }
+    }
+    return pk;
+}
+
 static void KeepAliveProc(std::wstring guid)
 {
     const HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -961,11 +976,15 @@ static void KeepAliveProc(std::wstring guid)
         ok = true;
     if (!ok) SpectrAPOLog(L"APP", L"Micro maintenu ouvert : impossible d'ouvrir le flux de capture");
     while (ok && !g_kaStop.load()) {
-        Sleep(100);
+        Sleep(g_mixMicFast.load() ? 20 : 100);   // mixeur ouvert : 50 lectures par seconde pour le niveau du micro (sinon peu de réveils)
         UINT32 n = 0;
         while (SUCCEEDED(cc->GetNextPacketSize(&n)) && n > 0) {
             BYTE* data = nullptr; UINT32 frames = 0; DWORD flags = 0;
             if (FAILED(cc->GetBuffer(&data, &frames, &flags, nullptr, nullptr))) { ok = false; break; }
+            // niveau du micro pour le mixeur : ces données sont celles que reçoit Discord, donc APRÈS le traitement de la voix (noise gate compris)
+            const float pk = (data && wf && !(flags & AUDCLNT_BUFFERFLAGS_SILENT)) ? KaPeakOf(data, frames, wf) : 0.0f;
+            { float cur = g_mixMicPeak.load(); while (pk > cur && !g_mixMicPeak.compare_exchange_weak(cur, pk)) {} }
+            g_mixMicTick.store((unsigned)GetTickCount());
             cc->ReleaseBuffer(frames);
         }
         if (FAILED(cc->GetNextPacketSize(&n))) ok = false;   // micro débranché / flux perdu
@@ -2506,6 +2525,7 @@ static void UpdateMixTimer()
             MixStart(g_hwnd); MixClampScroll(); SetTimer(g_hwnd, 5, 33, nullptr);
         } else { KillTimer(g_hwnd, 5); KillTimer(g_hwnd, 6); MixStop(); MixFreeIcons(); }
         g_mixTimerOn = need;
+        g_mixMicFast = need;
         UpdateEqTimer();   // le micro n'est mesuré par Windows que si une application le capture : le flux « maintenu ouvert » suit l'ouverture du mixeur
     }
 }
