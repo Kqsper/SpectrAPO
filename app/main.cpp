@@ -4068,12 +4068,12 @@ static void DrawEqSliders(Graphics& g)
 }
 
 // Bouton déroulant : texte à gauche + triangle à droite (même fond que les autres boutons)
-static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text, bool small = false)
+static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text, bool compact = false)
 {
     const RECT& r = *BtnRect(id);
     DrawBtn(g, id, L"", 0);
     const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
-    Txt(g, text, small ? 12.0f : 13.0f, !small, tc, RectF((REAL)r.left + 14, (REAL)r.top, (REAL)(r.right - r.left - 40), (REAL)(r.bottom - r.top)));
+    Txt(g, text, compact ? 12.0f : 13.0f, !compact, tc, RectF((REAL)r.left + 14, (REAL)r.top, (REAL)(r.right - r.left - 40), (REAL)(r.bottom - r.top)));
     const float cx = (float)r.right - 20.0f, cy = (float)(r.top + r.bottom) * 0.5f;
     PointF tri[3] = { PointF(cx - 5.5f, cy - 3.0f), PointF(cx + 5.5f, cy - 3.0f), PointF(cx, cy + 4.0f) };
     SolidBrush b(tc);
