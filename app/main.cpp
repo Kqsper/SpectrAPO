@@ -2182,7 +2182,7 @@ static void Layout(float lw, float lh)
     const int kTop = 78 + (g_detail < 0 ? kMixShift : 0);   // vue d'ensemble : les cartes sont sous les boutons « Micro » et « Mixeur »
     const int kGap = 16, kHv = 118, kHp = 118;   // kHp : la carte du Pitch a 3 boutons, elle est plus haute
     const int cAl = 24, cAr = 384, cBl = 408, cBr = 768, cCl = 792, cCr = 1152;   // 3 colonnes de 360 px, toutes séparées par le même espace (24 px)
-    const int cs = (g_detail < 0 && (g_tab == TAB_MIC || g_tab == TAB_FX)) ? 42 : 0;   // cartes des plugins intégrés : sous le bouton « Ordre d'application »
+    const int cs = (g_detail < 0 && (g_tab == TAB_MIC || g_tab == TAB_FX)) ? 10 : 0;   // cartes des plugins intégrés : 10 px plus bas
     const int v0 = kTop + cs, v1 = v0 + kHv + kGap, v2 = v1 + kHv + kGap;
     for (int k = 0; k < 11; ++k) P(kRcCard[k], 0, 0, 0, 0);   // seules les cartes de l'onglet affiché ont une place
     if (g_tab == TAB_MIC) {   // onglet « Micro » : 3 colonnes x 2 lignes
@@ -2248,7 +2248,7 @@ static void Layout(float lw, float lh)
                 kRcOrd[k] = { tg[k]->left, tg[k]->bottom + gap, tg[k]->right, tg[k]->bottom + gap + 18 };
             }
         }
-        P(kRcOrdBtn, cCr - 220, 84, cCr, 108);   // même bouton dans « Micro » et « Effets » : sous le trait du titre de section, à droite
+        P(kRcOrdBtn, cCr - 220, kTop - 18, cCr, kTop + 6);   // même bouton dans « Micro » et « Effets » : à droite du titre de la section
     }
     // Vue « paramètres » : la carte ouverte devient la carte résumé de la colonne de droite ; les autres cartes disparaissent
     if (g_detail >= 0) P(kRcCard[g_detail], cCl, kTop, cCr, kTop + kHv);
@@ -2319,7 +2319,7 @@ static void Layout(float lw, float lh)
         P(kRcEqPanel, PL, T, PR, cur + 40 + 14);
     }
     // bloc 5 (tout en bas) : plugins ajoutés (.dll), sur toute la largeur
-    const int listTop = (g_tab == TAB_MIC ? v2 : v1) + kHv + 28;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
+    const int listTop = (g_tab == TAB_MIC ? v2 : v1) + kHv + 40;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
     {   // la liste ne prend que la place nécessaire (réduite par le bas) ; si la fenêtre est agrandie, elle suit et affiche plus de lignes
         const int avail = std::max(1, ((int)lh - (listTop + 10 + 34 + 24)) / kRowH), cnt = (int)g_manual.size();   // la liste remplit la place restante de l'onglet
         g_rowsVis = cnt == 0 ? 2 : std::max(1, std::min(cnt, avail));
@@ -4782,22 +4782,22 @@ static void PaintAll(Graphics& g)
     else if (g_tab == TAB_MIX) DrawMixPage(g);   // l'onglet « Mixeur » masque les cartes des autres onglets
     else if (g_tab == TAB_SB) DrawSoundboard(g);
     else if (g_tab == TAB_FX) {
-        Txt(g, TR(L"EFFETS"), 11, true, cMuted, RectF((REAL)kRcCard[4].left, (REAL)kRcCard[4].top - 62, 300, 16));
+        Txt(g, TR(L"EFFETS"), 11, true, cMuted, RectF((REAL)kRcCard[4].left, (REAL)kRcCard[4].top - 30, 300, 16));
         {
             const Pen ln(Color(60, 184, 180, 214), 1.0f);
-            const float lx = (float)kRcCard[4].left + TextW(g, TR(L"EFFETS"), 11, true) + 14.0f, ly = (float)kRcCard[4].top - 54.0f;
-            g.DrawLine(&ln, lx, ly, (float)kRcCard[2].right - 6.0f, ly);
+            const float lx = (float)kRcCard[4].left + TextW(g, TR(L"EFFETS"), 11, true) + 14.0f, ly = (float)kRcCard[4].top - 22.0f;
+            g.DrawLine(&ln, lx, ly, (float)kRcOrdBtn.left - 12.0f, ly);
         }
         DrawBtn(g, B_ORDBTN, TR(L"Ordre d'application"), 0);
         DrawChevron(g, (REAL)kRcOrdBtn.right - 18, (REAL)(kRcOrdBtn.top + kRcOrdBtn.bottom) / 2, true);
         for (int k : kFxCards) DrawCard(g, k);
     } else {
         // Plugins intégrés (traitement de la voix)
-        Txt(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true, cMuted, RectF((REAL)kRcCard[0].left, (REAL)kRcCard[0].top - 52, 300, 16));
+        Txt(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true, cMuted, RectF((REAL)kRcCard[0].left, (REAL)kRcCard[0].top - 20, 300, 16));
         {   // fine ligne à droite du titre de section
             const Pen ln(Color(60, 184, 180, 214), 1.0f);
-            const float lx = (float)kRcCard[0].left + TextW(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true) + 14.0f, ly = (float)kRcCard[0].top - 44.0f;
-            g.DrawLine(&ln, lx, ly, (float)kRcCard[1].right - 6.0f, ly);
+            const float lx = (float)kRcCard[0].left + TextW(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true) + 14.0f, ly = (float)kRcCard[0].top - 12.0f;
+            g.DrawLine(&ln, lx, ly, (float)kRcOrdBtn.left - 12.0f, ly);
         }
         DrawBtn(g, B_ORDBTN, TR(L"Ordre d'application"), 0);
         DrawChevron(g, (REAL)kRcOrdBtn.right - 18, (REAL)(kRcOrdBtn.top + kRcOrdBtn.bottom) / 2, true);
