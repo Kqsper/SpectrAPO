@@ -3871,6 +3871,74 @@ static void DrawGateGraphs(Graphics& g)
     }
 }
 
+// ---- De-esser --------------------------------------------------------------
+// Graphique simple : le spectre d'une voix (niveau en fonction de la fréquence). Les « s » forment une bosse dans les aigus.
+// Au-dessus de la fréquence de coupure, si la bosse dépasse le seuil, le de-esser la baisse (au maximum de « Réduction max »).
+// Illustration recalculée à chaque dessin à partir des curseurs : elle ne mesure pas le vrai son.
+static float DesVoiceDb(float khz)   // spectre de voix type : décroît vers les aigus + bosse des sifflantes vers 7 kHz
+{
+    const float f = std::max(khz, 0.3f);
+    const float base = -24.0f - 6.0f * log2f(f / 0.3f);
+    const float z = (khz - 7.0f) / 1.5f;
+    return base + 24.0f * expf(-0.5f * z * z);
+}
+static void DrawDesGraph(Graphics& g)
+{
+    const float thr = ParVal(5, kParDes[0]), fc = ParVal(5, kParDes[1]) / 1000.0f, maxRed = ParVal(5, kParDes[2]);
+    const float x0 = (float)kRcDDef.left, w = (float)(kRcDDef.right - kRcDDef.left);
+    const float y0 = (float)kRcDDef.bottom + 16.0f, yEnd = (float)kBaseH - 16.0f;
+    const float h = std::min(320.0f, yEnd - y0);
+    if (h < 150.0f) return;
+    const RectF rc(x0, y0, w, h);
+    float L, T, R, B;
+    GraphPanel(g, rc, TR(L"Le de-esser en action"));
+    GraphPlotRect(rc, &L, &T, &R, &B);
+    const float yLo = -80.0f, yHi = 0.0f, fMax = 12.0f;
+    GraphGrid(g, L, T, R, B, 0, fMax, 2, yLo, yHi, 20, TR(L"Fréquence (kHz)"), TR(L"Niveau (dB)"));
+
+    // réduction appliquée : la bosse des sifflantes (au-dessus de la coupure) moins le seuil, limitée à « Réduction max »
+    float peak = -200.0f;
+    for (float f = fc; f <= fMax; f += 0.05f) peak = std::max(peak, DesVoiceDb(f));
+    const float red = GrClampF(peak - thr, 0.0f, maxRed);
+
+    {   // zone traitée : à droite de la fréquence de coupure
+        SolidBrush zb(Color(30, 255, 214, 92));
+        const float xa = GrX(fc, 0, fMax, L, R);
+        g.FillRectangle(&zb, xa, T, R - xa, B - T);
+        Pen cp(Color(150, 255, 214, 92), 1.2f); cp.SetDashStyle(DashStyleDot);
+        g.DrawLine(&cp, xa, T, xa, B);
+        wchar_t t[64]; StringCchPrintfW(t, 64, TR(L"Zone traitée (à partir de %.1f kHz)"), fc);
+        Txt(g, t, 10, true, Color(255, 255, 214, 92), RectF(xa + 6.0f, B - 20.0f, R - xa - 8.0f, 14.0f));
+    }
+    {   // seuil
+        Pen p(kGrThr, 1.5f); p.SetDashStyle(DashStyleDash);
+        const float y = GrY(thr, yLo, yHi, T, B);
+        g.DrawLine(&p, L, y, R, y);
+        wchar_t t[48]; StringCchPrintfW(t, 48, TR(L"Seuil %d dB"), (int)lroundf(thr));
+        Txt(g, t, 10, true, kGrThr, RectF(L + 6.0f, y - 16.0f, 120.0f, 14.0f));
+    }
+    // voix avant (blanc) et après (jaune) : la sortie est baissée de « red » dB au-dessus de la coupure (transition douce de 1 kHz)
+    std::vector<PointF> pin, pout;
+    for (float f = 0.1f; f <= fMax + 0.001f; f += 0.05f) {
+        const float in = DesVoiceDb(f);
+        const float u = GrClampF((f - fc + 0.5f) / 1.0f, 0.0f, 1.0f);
+        const float wgt = u * u * (3.0f - 2.0f * u);
+        pin.push_back(PointF(GrX(f, 0, fMax, L, R), GrY(in, yLo, yHi, T, B)));
+        pout.push_back(PointF(GrX(f, 0, fMax, L, R), GrY(in - red * wgt, yLo, yHi, T, B)));
+    }
+    GraphLine(g, pin, Color(150, 255, 255, 255), 1.8f);
+    GraphLine(g, pout, cYellow, 2.8f);
+    GraphLegend(g, rc, TR(L"avant"), Color(150, 255, 255, 255), TR(L"après"), cYellow);
+    {   // repères : les sifflantes, et la réduction obtenue
+        Txt(g, TR(L"Sifflantes (« s », « ch »)"), 10, true, Color(200, 255, 255, 255),
+            RectF(GrX(7.0f, 0, fMax, L, R) - 90.0f, GrY(DesVoiceDb(7.0f), yLo, yHi, T, B) - 20.0f, 180.0f, 14.0f), StringAlignmentCenter);
+        wchar_t t[48];
+        if (red > 0.05f) StringCchPrintfW(t, 48, TR(L"Réduction : -%.0f dB"), red);
+        else             StringCchPrintfW(t, 48, TR(L"Aucune réduction : sous le seuil"));
+        Txt(g, t, 12, true, cYellow, RectF(L + 6.0f, T + 4.0f, 300.0f, 18.0f));
+    }
+}
+
 // Vue « paramètres » : carte résumé + boutons à droite, curseurs à gauche (l'égaliseur affiche son panneau à la place des curseurs)
 static void DrawDetail(Graphics& g)
 {
@@ -3892,6 +3960,7 @@ static void DrawDetail(Graphics& g)
     if (n > 0) DrawBtn(g, B_DDEF, TR(L"Valeurs par défaut"), 0);
     if (k == 6) DrawCompGraphs(g);        // Compresseur : courbe + réponse dans le temps
     else if (k == 7) DrawGateGraphs(g);   // Noise Gate : courbe + réponse dans le temps
+    else if (k == 5) DrawDesGraph(g);     // De-esser : spectre de la voix avant / après
 }
 
 static void DrawEqGraph(Graphics& g)
