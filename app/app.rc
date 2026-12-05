@@ -3,12 +3,11 @@
 1 ICON "spectrapo.ico"
 
 // Identité du programme : propriétés du fichier (onglet Détails), gestionnaire des tâches, UAC, antivirus.
-// À modifier à chaque publication : la version.
+// La version vient de CMake (SPECTRAPO_VERSION dans CMakeLists.txt, ou le tag GitHub) : plus rien à modifier ici.
 #include <winver.h>
+#include "SpectrAPOVersion.h"
 #define SPECTRAPO_COMPANY  "Kqsper"
 #define SPECTRAPO_YEAR     "2026"
-#define SPECTRAPO_VER_NUM  1,0,2,0
-#define SPECTRAPO_VER_STR  "1.0.2.0"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION    SPECTRAPO_VER_NUM
@@ -24,7 +23,7 @@ BEGIN
         BLOCK "040C04B0"   // français, Unicode
         BEGIN
             VALUE "CompanyName",      SPECTRAPO_COMPANY
-            VALUE "FileDescription",  "SpectrAPO - traitement du micro en temps réel"
+            VALUE "FileDescription",  "SpectrAPO"
             VALUE "FileVersion",      SPECTRAPO_VER_STR
             VALUE "InternalName",     "SpectrAPO"
             VALUE "LegalCopyright",   "Copyright (C) " SPECTRAPO_YEAR " " SPECTRAPO_COMPANY

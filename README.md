@@ -43,6 +43,7 @@ Microphone > Windows audio engine > [ SpectrAPO ] > Discord / OBS / ...
 **And more**
 - **Soundboard**: 10 sounds (.mp3 / .wav, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers. Effects can be applied to the sounds
 - **Record 5 seconds of your PC's audio** and add it to the soundboard as a new sound
+- **Mixer**: volume, mute and live level for each application, plus the Windows master volume; hide the ones you don't need
 - **VST2 plugins** (64-bit): add your own effects
 
 <img src="docs/soundboard.png" alt="Soundboard" width="600">
@@ -56,6 +57,8 @@ Requirements: **Windows 10 or 11, 64-bit**, and microphone "audio enhancements" 
 2. Open **SpectrAPO**, choose your microphone and click **Install on this microphone** (the Windows audio service restarts for ~2 seconds).
 
 > Windows may show a SmartScreen warning until the release is signed (see [Code signing policy](#code-signing-policy)). Click *More info → Run anyway*.
+
+> **Do I have to keep SpectrAPO open?** No. Once installed on your microphone, the voice processing keeps working even when the SpectrAPO window is closed or the program is not running at all (it is the Windows audio engine that applies it). However, the **hotkeys** (effects on/off, soundboard) only work while SpectrAPO is running, so keep it running in the background (tray icon) if you use them.
 
 ### Uninstall
 

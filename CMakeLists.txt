@@ -78,19 +78,30 @@ set_target_properties(noisesuppression PROPERTIES PREFIX "")
 target_link_libraries(noisesuppression PRIVATE rnnoise)
 
 # Version du logiciel (comparée à la dernière release GitHub par « Rechercher une mise à jour »).
-# Le workflow GitHub la remplace par le numéro du tag (v1.0.3 -> 1.0.3) : cmake -DSPECTRAPO_RELEASE_VERSION=1.0.3
+# Le workflow GitHub la remplace par le numéro du tag (v1.0.5 -> 1.0.5) : cmake -DSPECTRAPO_RELEASE_VERSION=1.0.5
 # (variable normale, pas du cache : un ancien CMakeCache.txt ne peut plus garder une vieille version et faire croire à une mise à jour)
-set(SPECTRAPO_VERSION "1.0.3")
+set(SPECTRAPO_VERSION "1.0.5")
 if(SPECTRAPO_RELEASE_VERSION)
   set(SPECTRAPO_VERSION "${SPECTRAPO_RELEASE_VERSION}")
 endif()
+# Même version pour les propriétés du fichier .exe (onglet Détails) : 1.0.3 -> 1,0,3,0
+string(REPLACE "." ";" _spv "${SPECTRAPO_VERSION}")
+list(LENGTH _spv _spv_len)
+while(_spv_len LESS 4)
+  list(APPEND _spv 0)
+  list(LENGTH _spv _spv_len)
+endwhile()
+list(GET _spv 0 SPECTRAPO_V1)
+list(GET _spv 1 SPECTRAPO_V2)
+list(GET _spv 2 SPECTRAPO_V3)
+list(GET _spv 3 SPECTRAPO_V4)
 configure_file(app/SpectrAPOVersion.h.in ${CMAKE_BINARY_DIR}/generated/SpectrAPOVersion.h @ONLY)
 
 # 11) Application (interface) - demande les droits administrateur
 add_executable(SpectrAPOApp WIN32 app/main.cpp app/app.rc)
 target_include_directories(SpectrAPOApp PRIVATE ${CMAKE_BINARY_DIR}/generated)
 set_target_properties(SpectrAPOApp PROPERTIES OUTPUT_NAME "SpectrAPO")
-target_link_libraries(SpectrAPOApp PRIVATE ole32 oleaut32 uuid advapi32 comctl32 comdlg32 shlwapi user32 gdi32 gdiplus mfplat mfreadwrite mfuuid propsys winhttp)   # mf* : décodage des .mp3 de la soundboard
+target_link_libraries(SpectrAPOApp PRIVATE ole32 oleaut32 uuid advapi32 comctl32 comdlg32 shlwapi user32 gdi32 gdiplus mfplat mfreadwrite mfuuid propsys winhttp version)   # mf* : décodage des .mp3 de la soundboard ; version : nom des applications du mixeur
 target_link_options(SpectrAPOApp PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
 
 # Compiler l'application compile aussi l'APO et les plugins : les 13 fichiers sont toujours produits ensemble dans bin/
