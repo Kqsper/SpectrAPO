@@ -1883,7 +1883,6 @@ static RectF RF(const RECT& r) { return RectF((REAL)r.left, (REAL)r.top, (REAL)(
 static void ToLogical(int px, int py, int* x, int* y);
 // ---- Soundboard : carte sous les plugins ajoutés, 10 cases (2 colonnes x 5 lignes) ----
 static RECT kRcSbRec;                                      // bouton « Enregistrer » sous la carte Soundboard
-static const int kSbRecH = 46;                             // hauteur ajoutée sous la carte pour ce bouton
 static RECT kRcSb;                                         // carte Soundboard (placée par Layout)
 static int  g_dragSb = -1;                                 // curseur de volume en cours de glissement (case)
 static const int kSbRowH = 40, kSbCellW = 1104, kSbCellH = 34;
@@ -3453,11 +3452,6 @@ static void DrawCard(Graphics& g, int k)
         if (k != 1 && unit[0]) Txt(g, unit, 13, true, Color(on ? 195 : 120, 255, 255, 255), RectF(rc.X + 28 + TextW(g, v, 34, true) + 6, rc.Y + 74, 120, 22));
     }
     kIconFn[k](g);
-}
-
-static void DrawBuiltinCard(Graphics& g)
-{
-    for (int k = 0; k < 11; ++k) DrawCard(g, k);
 }
 
 // Carte d'un curseur de la vue « paramètres » : même style que les cartes de la vue d'ensemble

@@ -37,9 +37,13 @@ struct MixSess {
     IAudioSessionControl*   ctrl  = nullptr;
     ISimpleAudioVolume*     vol   = nullptr;
     IAudioMeterInformation* meter = nullptr;
-    DWORD        pid = 0;        // (journal de diagnostic uniquement)
-    std::wstring tag;            // nom court de l'application (journal de diagnostic uniquement)
+    float v     = 1.0f;          // volume de la session (copie : relu ~8 fois par seconde, pas à chaque image)
+    bool  muted = false;         // muet de la session (même copie)
 };
+
+// Sessions « miroir » : voir MixReadState. Mémorisé par application tant que SpectrAPO tourne.
+struct MixLearn { bool proven = false; bool mirror = false; int ties = 0; int low = 0; };
+static std::map<std::wstring, MixLearn> g_mixLearn;
 
 struct MixApp {
     std::wstring key;            // exécutable en minuscules (ou « *system* » pour les sons système) : sert à regrouper les sessions
@@ -53,6 +57,8 @@ struct MixApp {
     float trail  = 0.0f;         // traînée 0..1 : ancien niveau, maintenu un court instant puis qui retombe jusqu'au niveau en direct
     float rawTmp = 0.0f, pkTmp = 0.0f;   // mesures de l'image en cours (niveau brut des sessions / niveau après volume)
     int   trailHold = 0;         // nombre d'images pendant lesquelles la traînée est maintenue avant de retomber
+    float gain = 1.0f;           // carte « Volume Windows » : gain linéaire du volume général (relu avec le volume)
+    MixLearn* learn = nullptr;   // entrée de g_mixLearn de cette application (nullptr pour la carte « Volume Windows »)
     std::vector<MixSess> sess;
 };
 
@@ -67,8 +73,6 @@ static HWND                g_mixHwnd = nullptr;
 static IAudioEndpointVolume*   g_mixEpv = nullptr;   // volume général de la sortie choisie (carte « Volume Windows »)
 static IAudioMeterInformation* g_mixEpm = nullptr;   // niveau de la sortie (après le volume général)
 static std::set<std::wstring>  g_mixHidden;          // applications masquées (clé = .exe en minuscules), mémorisées dans le registre
-static bool                g_mixDebug = true;        // diagnostic TEMPORAIRE (actif par défaut, limité à 80 lignes à chaque ouverture de l'onglet) -> C:\ProgramData\SpectrAPO\spectrapo.log ; HKLM\SOFTWARE\SpectrAPO, valeur DWORD « MixerDebug » = 0 le coupe
-static int                 g_mixDbgBudget = 0;       // lignes de journal restantes
 static std::atomic<bool>   g_mixPending{ false };   // un WM_MIXCHANGED est déjà en attente (évite d'inonder la fenêtre)
 
 static IMMDeviceEnumerator*  g_mixEnum = nullptr;
@@ -196,7 +200,6 @@ static void MixLoadPrefs()
     wchar_t buf[512];
     DWORD cb = sizeof(buf);
     g_mixDevId.clear();
-    { DWORD dv = 0, dcb = sizeof(dv); if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", L"MixerDebug", RRF_RT_REG_DWORD, nullptr, &dv, &dcb) == ERROR_SUCCESS) g_mixDebug = dv != 0; }
     if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\SpectrAPO", L"MixerOutput", RRF_RT_REG_SZ, nullptr, buf, &cb) == ERROR_SUCCESS) g_mixDevId = buf;
     g_mixHidden.clear();
     static wchar_t hb[8192];   // applications masquées : clés séparées par « | »
@@ -279,6 +282,16 @@ static std::wstring MixAppName(const std::wstring& path)
     return f;
 }
 
+// Noms d'application mis en cache (clé = .exe en minuscules) : lire les informations de version d'un .exe coûte un accès disque, et la liste est
+// reconstruite à chaque changement d'état d'une session. Vidé à la fermeture du mixeur.
+static std::map<std::wstring, std::wstring> g_mixNames;
+static std::wstring MixAppNameCached(const std::wstring& key, const std::wstring& path)
+{
+    auto it = g_mixNames.find(key);
+    if (it != g_mixNames.end()) return it->second;
+    return g_mixNames[key] = MixAppName(path);
+}
+
 // Libère toutes les sessions suivies
 static void MixClear()
 {
@@ -301,77 +314,73 @@ static void MixClear()
 // On les reconnaît ainsi : une application dont le niveau brut reste nettement sous celui de la sortie alors que du son sort (< 30 %) est
 // « prouvée » réelle (3 fois ; une session miroir est toujours égale à la sortie). Une application non prouvée dont le niveau est égal à celui de la sortie
 // en même temps qu'une application prouvée (au moins 3 fois) est une session miroir : son niveau est alors estimé (sortie moins les autres applications).
-struct MixLearn { bool proven = false; bool mirror = false; int ties = 0; int low = 0; };
-static std::map<std::wstring, MixLearn> g_mixLearn;   // mémorisé tant que SpectrAPO tourne
 
-// Relit le volume, le muet et le niveau de chaque application (minuteur de l'interface). 'keepVol' : application dont le curseur est en
-// cours de glissement (sa valeur affichée n'est pas écrasée), -1 si aucune.
-static void MixReadState(int keepVol)
+// Relit le volume, le muet et le niveau de chaque application (minuteur de l'interface, 30 images par seconde). 'keepVol' : application dont le
+// curseur est en cours de glissement (sa valeur affichée n'est pas écrasée), -1 si aucune. 'full' : relit aussi le volume et le muet maintenant.
+// Chaque lecture est un appel COM vers le service audio : le niveau est lu à chaque image, le volume et le muet une image sur 4 seulement.
+static void MixReadState(int keepVol, bool full = false)
 {
-    static unsigned dbgTick = 0;
-    const bool dbgNow = g_mixDebug && g_mixDbgBudget > 0 && (++dbgTick % 30) == 0;   // une fois par seconde environ
-    float epRaw = 0.0f;
-    if (dbgNow && g_mixEpm) g_mixEpm->GetPeakValue(&epRaw);
+    static unsigned volTick = 0;
+    const bool readVol = full || (++volTick & 3u) == 0;
+    float ep = 0.0f;
+    if (g_mixEpm) g_mixEpm->GetPeakValue(&ep);   // une seule lecture par image : carte « Volume Windows » et détection des sessions miroir
     for (size_t i = 0; i < g_mixApps.size(); ++i) {
         MixApp& a = g_mixApps[i];
-        float peak = 0.0f, vmax = 0.0f, rawMax = 0.0f;
-        bool allMuted = !a.sess.empty();
-        if (a.master) {   // volume général de la sortie : volume, muet et niveau (mesuré avant le volume : le gain est appliqué ci-dessous)
-            BOOL mm = FALSE; float pv = 0.0f, pp = 0.0f, gdb = 0.0f;
-            if (g_mixEpv) { g_mixEpv->GetMasterVolumeLevelScalar(&pv); g_mixEpv->GetMute(&mm); }
-            if (g_mixEpm) g_mixEpm->GetPeakValue(&pp);
-            // le niveau mesuré sur la sortie est celui AVANT le volume général de Windows (il ne bouge pas avec le curseur) :
-            // on applique le gain du volume (en dB, comme l'oreille l'entend ; à défaut la valeur du curseur) pour que la barre et les dB baissent avec lui
-            float gain = pv;
-            if (g_mixEpv && SUCCEEDED(g_mixEpv->GetMasterVolumeLevel(&gdb))) gain = powf(10.0f, gdb / 20.0f);
-            vmax = pv; peak = pp * std::max(0.0f, std::min(1.0f, gain)); allMuted = mm != FALSE;
-        }
-        for (MixSess& s : a.sess) {
-            float p = 0.0f;
-            float v = 0.0f;
-            if (s.vol && SUCCEEDED(s.vol->GetMasterVolume(&v)) && v > vmax) vmax = v;
-            // le niveau de la session est mesuré AVANT le volume de la session : on applique le volume pour que la barre baisse avec le curseur
-            if (s.meter && SUCCEEDED(s.meter->GetPeakValue(&p))) {
-                if (dbgNow && g_mixDbgBudget > 0 && p > 0.00001f) {
-                    --g_mixDbgBudget;
-                    AudioSessionState dst = AudioSessionStateInactive;
-                    if (s.ctrl) s.ctrl->GetState(&dst);
-                    SpectrAPOLog(L"mixer", L"peak %.150s pid=%lu state=%d raw=%.5f vol=%.2f sortie=%.5f", s.tag.c_str(), (unsigned long)s.pid, (int)dst, p, v, epRaw);
-                }
-                if (p > rawMax) rawMax = p;
-                p *= (s.vol ? v : 1.0f); if (p > peak) peak = p;
+        float peak = 0.0f, rawMax = 0.0f;
+        if (a.master) {   // volume général de la sortie
+            if (readVol && g_mixEpv) {
+                BOOL mm = FALSE; float pv = 0.0f, gdb = 0.0f;
+                g_mixEpv->GetMasterVolumeLevelScalar(&pv); g_mixEpv->GetMute(&mm);
+                // le niveau mesuré sur la sortie est celui AVANT le volume général de Windows (il ne bouge pas avec le curseur) :
+                // on applique le gain du volume (en dB, comme l'oreille l'entend ; à défaut la valeur du curseur) pour que la barre et les dB baissent avec lui
+                float gain = pv;
+                if (SUCCEEDED(g_mixEpv->GetMasterVolumeLevel(&gdb))) gain = powf(10.0f, gdb / 20.0f);
+                a.gain = std::max(0.0f, std::min(1.0f, gain));
+                if ((int)i != keepVol) { a.volume = std::min(1.0f, pv); a.muted = mm != FALSE; }
             }
-            BOOL m = FALSE;
-            if (!(s.vol && SUCCEEDED(s.vol->GetMute(&m)) && m)) allMuted = false;
+            peak = ep * a.gain;
+        } else {
+            float vmax = 0.0f;
+            bool allMuted = !a.sess.empty();
+            for (MixSess& s : a.sess) {
+                if (readVol) {
+                    float v = 0.0f; BOOL m = FALSE;
+                    if (s.vol) { s.vol->GetMasterVolume(&v); if (FAILED(s.vol->GetMute(&m))) m = FALSE; }
+                    s.v = v; s.muted = m != FALSE;
+                }
+                if (s.v > vmax) vmax = s.v;
+                if (!s.muted) allMuted = false;
+                // le niveau de la session est mesuré AVANT le volume de la session : on applique le volume pour que la barre baisse avec le curseur
+                float p = 0.0f;
+                if (s.meter && SUCCEEDED(s.meter->GetPeakValue(&p))) {
+                    if (p > rawMax) rawMax = p;
+                    p *= (s.vol ? s.v : 1.0f); if (p > peak) peak = p;
+                }
+            }
+            if (readVol && (int)i != keepVol) { a.volume = std::min(1.0f, vmax); a.muted = allMuted; }
         }
-        if ((int)i != keepVol) { a.volume = std::min(1.0f, vmax); a.muted = allMuted; }
         a.pkTmp = peak;
         a.rawTmp = rawMax;
     }
 
     // détection des sessions « miroir » (voir plus haut)
-    float ep = 0.0f;
-    if (g_mixEpm) g_mixEpm->GetPeakValue(&ep);
     if (ep > 0.002f) {
         const float tol = 0.08f * ep;
         for (const MixApp& a : g_mixApps) {
-            if (a.master || a.sess.empty()) continue;
-            MixLearn& L = g_mixLearn[a.key];
+            if (!a.learn || a.sess.empty()) continue;
+            MixLearn& L = *a.learn;
             if (a.rawTmp < 0.3f * ep && ++L.low >= 3) { L.proven = true; L.mirror = false; L.ties = 0; }   // 3 mesures : insensible à un accident de lecture
         }
         for (const MixApp& a : g_mixApps) {
-            if (a.master || a.sess.empty()) continue;
-            MixLearn& L = g_mixLearn[a.key];
+            if (!a.learn || a.sess.empty()) continue;
+            MixLearn& L = *a.learn;
             if (L.proven || L.mirror || fabsf(a.rawTmp - ep) > tol) continue;
             bool partner = false;   // une application prouvée réelle est, en même temps, égale à la sortie
             for (const MixApp& b : g_mixApps) {
-                if (&b == &a || b.master || b.sess.empty()) continue;
-                if (g_mixLearn[b.key].proven && fabsf(b.rawTmp - ep) <= tol) { partner = true; break; }
+                if (&b == &a || !b.learn || b.sess.empty()) continue;
+                if (b.learn->proven && fabsf(b.rawTmp - ep) <= tol) { partner = true; break; }
             }
-            if (partner && ++L.ties >= 3) {
-                L.mirror = true;
-                if (g_mixDebug) SpectrAPOLog(L"mixer", L"session miroir detectee : %.80s (niveau = niveau de la sortie)", a.name.c_str());
-            }
+            if (partner && ++L.ties >= 3) L.mirror = true;
         }
     }
 
@@ -380,21 +389,18 @@ static void MixReadState(int keepVol)
     // 'sortie' est mesurée après les volumes de session, comme pkTmp : les deux sont comparables. En dessous de 35 % de la sortie, la différence
     // n'est que du bruit de mesure (les compteurs ne sont pas lus au même instant) : niveau 0.
     // Limite : une application masquée dans le mixeur n'a pas de compteur suivi, son son est alors compté avec celui du miroir.
+    bool anyMirror = false;
     float othersSq = 0.0f;
     for (const MixApp& a : g_mixApps) {
-        if (a.master || a.sess.empty()) continue;
-        auto it = g_mixLearn.find(a.key);
-        if (it != g_mixLearn.end() && it->second.mirror) continue;
-        othersSq += a.pkTmp * a.pkTmp;
+        if (!a.learn || a.sess.empty()) continue;
+        if (a.learn->mirror) anyMirror = true;
+        else othersSq += a.pkTmp * a.pkTmp;
     }
-    const float ownPk = (ep > 0.0f) ? sqrtf(std::max(0.0f, ep * ep - othersSq)) : 0.0f;
+    const float ownPk = (anyMirror && ep > 0.0f) ? sqrtf(std::max(0.0f, ep * ep - othersSq)) : 0.0f;
 
     for (MixApp& a : g_mixApps) {
         float peak = a.pkTmp;
-        if (!a.master) {
-            auto it = g_mixLearn.find(a.key);
-            if (it != g_mixLearn.end() && it->second.mirror) peak = (ownPk >= 0.35f * ep) ? ownPk : 0.0f;   // session miroir : niveau estimé (voir plus haut)
-        }
+        if (a.learn && a.learn->mirror) peak = (ownPk >= 0.35f * ep) ? ownPk : 0.0f;   // session miroir : niveau estimé (voir plus haut)
         // échelle en dB : -60 dB = barre vide, 0 dB = barre pleine ; la barre monte tout de suite et retombe doucement
         float target = 0.0f;
         if (peak > 0.00001f && !a.muted) target = std::max(0.0f, std::min(1.0f, 1.0f + 20.0f * log10f(peak) / 60.0f));
@@ -448,22 +454,9 @@ static void MixRefresh()
         c->QueryInterface(__uuidof(IAudioSessionControl2), (void**)&c2);
         DWORD pid = 0;
         bool sys = false;
-        std::wstring dbgIds;
         if (c2) {
-            const HRESULT hrPid = c2->GetProcessId(&pid);   // 0x0889000D = AUDCLNT_S_NO_SINGLE_PROCESS : la session regroupe plusieurs processus
+            c2->GetProcessId(&pid);
             sys = c2->IsSystemSoundsSession() == S_OK;
-            if (g_mixDebug) {
-                LPWSTR sid = nullptr, iid = nullptr;
-                GUID gp = {};
-                c->GetGroupingParam(&gp);
-                c2->GetSessionIdentifier(&sid);
-                c2->GetSessionInstanceIdentifier(&iid);
-                wchar_t gb[48];
-                StringCchPrintfW(gb, 48, L"{%08lX-%04X-%04X}", (unsigned long)gp.Data1, (unsigned)gp.Data2, (unsigned)gp.Data3);
-                dbgIds = std::wstring(L"single=") + (hrPid == (HRESULT)0x0889000D ? L"0" : L"1") + L" group=" + gb + L" id=" + (sid ? sid : L"?") + L" inst=" + (iid ? iid : L"?");
-                if (sid) CoTaskMemFree(sid);
-                if (iid) CoTaskMemFree(iid);
-            }
             c2->Release();
         }
         std::wstring key, name, path;
@@ -472,7 +465,7 @@ static void MixRefresh()
         } else if (MixProcPath(pid, path)) {
             key = path;
             CharLowerBuffW(&key[0], (DWORD)key.size());
-            if (!g_mixHidden.count(key)) name = MixAppName(path);   // application masquée : ni nom, ni icône, ni suivi
+            if (!g_mixHidden.count(key)) name = MixAppNameCached(key, path);   // application masquée : ni nom, ni icône, ni suivi
         } else {   // processus inaccessible : on garde un groupe par processus, avec le nom donné par la session
             wchar_t kb[32];
             StringCchPrintfW(kb, 32, L"pid:%lu", (unsigned long)pid);
@@ -482,18 +475,9 @@ static void MixRefresh()
             if (name.empty() || name[0] == L'@') name = key;
         }
 
-        if (g_mixHidden.count(key)) { c->Release(); continue; }
-        if (g_mixDebug && g_mixDbgBudget > 0) {   // diagnostic : une ligne par session
-            --g_mixDbgBudget;   // à chaque reconstruction de la liste
-            std::wstring tg = key;
-            const size_t sl = tg.find_last_of(L"\\/");
-            if (sl != std::wstring::npos) tg = tg.substr(sl + 1);
-            SpectrAPOLog(L"mixer", L"session %.60s pid=%lu state=%d %.380s", tg.c_str(), (unsigned long)pid, (int)st, dbgIds.c_str());
-        }   // application masquée : aucune session suivie (pas de compteur, pas de notification, pas de lecture périodique)
+        if (g_mixHidden.count(key)) { c->Release(); continue; }   // application masquée : aucune session suivie (pas de compteur, pas de notification, pas de lecture périodique)
 
         MixSess ms;
-        ms.pid = pid;
-        { std::wstring tg = key; const size_t sl = tg.find_last_of(L"\\/"); ms.tag = sl == std::wstring::npos ? tg : tg.substr(sl + 1); }
         ms.ctrl = c;   // la référence obtenue par GetSession est gardée jusqu'à MixClear
         c->QueryInterface(__uuidof(ISimpleAudioVolume), (void**)&ms.vol);
         c->QueryInterface(__uuidof(IAudioMeterInformation), (void**)&ms.meter);
@@ -508,6 +492,7 @@ static void MixRefresh()
             app->key = key;
             app->name = name;
             app->system = sys;
+            app->learn = &g_mixLearn[key];   // les entrées d'une std::map ne bougent pas : le pointeur reste valable
             auto it = oldLevel.find(key);
             if (it != oldLevel.end()) app->level = it->second;
             auto it2 = oldTrail.find(key);
@@ -533,7 +518,7 @@ static void MixRefresh()
         auto it2 = oldTrail.find(m.key);
         if (it2 != oldTrail.end()) m.trail = it2->second;
     }
-    MixReadState(-1);
+    MixReadState(-1, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -544,7 +529,7 @@ static void MixSetMute(int i, bool mute)
     if (i < 0 || i >= (int)g_mixApps.size()) return;
     MixApp& a = g_mixApps[i];
     if (a.master && g_mixEpv) g_mixEpv->SetMute(mute ? TRUE : FALSE, nullptr);
-    for (MixSess& s : a.sess) if (s.vol) s.vol->SetMute(mute ? TRUE : FALSE, nullptr);
+    for (MixSess& s : a.sess) if (s.vol) { s.vol->SetMute(mute ? TRUE : FALSE, nullptr); s.muted = mute; }
     a.muted = mute;
     if (mute) a.level = 0.0f;
 }
@@ -583,7 +568,7 @@ static void MixSetVolume(int i, float v)
     v = std::max(0.0f, std::min(1.0f, floorf(v * 100.0f + 0.5f) / 100.0f));
     MixApp& a = g_mixApps[i];
     if (a.master && g_mixEpv) g_mixEpv->SetMasterVolumeLevelScalar(v, nullptr);
-    for (MixSess& s : a.sess) if (s.vol) s.vol->SetMasterVolume(v, nullptr);
+    for (MixSess& s : a.sess) if (s.vol) { s.vol->SetMasterVolume(v, nullptr); s.v = v; }
     a.volume = v;
     if (v > 0.0f && a.muted) MixSetMute(i, false);
 }
@@ -605,7 +590,6 @@ static void MixStart(HWND hwnd)
         g_mixEnum->RegisterEndpointNotificationCallback(MixNc());
     }
     g_mixPending = false;
-    g_mixDbgBudget = 80;
     MixRefresh();
 }
 
@@ -623,5 +607,6 @@ static void MixStop()
         g_mixEnum = nullptr;
     }
     if (g_mixNotif) { g_mixNotif->Release(); g_mixNotif = nullptr; }
+    g_mixNames.clear();
     g_mixPending = false;
 }
