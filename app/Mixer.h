@@ -300,7 +300,7 @@ static void MixClear()
 // Certaines applications (Discord, OBS...) ouvrent une session « miroir » : son compteur reproduit le niveau de TOUTE la sortie au lieu du leur.
 // On les reconnaît ainsi : une application dont le niveau brut reste nettement sous celui de la sortie alors que du son sort (< 30 %) est
 // « prouvée » réelle (3 fois ; une session miroir est toujours égale à la sortie). Une application non prouvée dont le niveau est égal à celui de la sortie
-// en même temps qu'une application prouvée (au moins 3 fois) est une session miroir : son niveau n'est plus affiché.
+// en même temps qu'une application prouvée (au moins 3 fois) est une session miroir : son niveau est alors estimé (sortie moins les autres applications).
 struct MixLearn { bool proven = false; bool mirror = false; int ties = 0; int low = 0; };
 static std::map<std::wstring, MixLearn> g_mixLearn;   // mémorisé tant que SpectrAPO tourne
 
@@ -375,9 +375,26 @@ static void MixReadState(int keepVol)
         }
     }
 
+    // Niveau propre d'une session miroir : son compteur reproduit toute la sortie, donc on ne le lit pas ; on l'estime par différence.
+    // Les sons de plusieurs applications s'additionnent en puissance : propre² ~ sortie² - somme(niveaux des autres applications, après leur volume)².
+    // 'sortie' est mesurée après les volumes de session, comme pkTmp : les deux sont comparables. En dessous de 35 % de la sortie, la différence
+    // n'est que du bruit de mesure (les compteurs ne sont pas lus au même instant) : niveau 0.
+    // Limite : une application masquée dans le mixeur n'a pas de compteur suivi, son son est alors compté avec celui du miroir.
+    float othersSq = 0.0f;
+    for (const MixApp& a : g_mixApps) {
+        if (a.master || a.sess.empty()) continue;
+        auto it = g_mixLearn.find(a.key);
+        if (it != g_mixLearn.end() && it->second.mirror) continue;
+        othersSq += a.pkTmp * a.pkTmp;
+    }
+    const float ownPk = (ep > 0.0f) ? sqrtf(std::max(0.0f, ep * ep - othersSq)) : 0.0f;
+
     for (MixApp& a : g_mixApps) {
         float peak = a.pkTmp;
-        if (!a.master) { auto it = g_mixLearn.find(a.key); if (it != g_mixLearn.end() && it->second.mirror) peak = 0.0f; }   // session miroir : pas de niveau fiable
+        if (!a.master) {
+            auto it = g_mixLearn.find(a.key);
+            if (it != g_mixLearn.end() && it->second.mirror) peak = (ownPk >= 0.35f * ep) ? ownPk : 0.0f;   // session miroir : niveau estimé (voir plus haut)
+        }
         // échelle en dB : -60 dB = barre vide, 0 dB = barre pleine ; la barre monte tout de suite et retombe doucement
         float target = 0.0f;
         if (peak > 0.00001f && !a.muted) target = std::max(0.0f, std::min(1.0f, 1.0f + 20.0f * log10f(peak) / 60.0f));
