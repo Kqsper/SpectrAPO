@@ -1907,18 +1907,14 @@ static void ToLogical(int px, int py, int* x, int* y);
 static RECT kRcSbRec;                                      // bouton « Enregistrer » sous la carte Soundboard
 static RECT kRcSb;                                         // carte Soundboard (placée par Layout)
 static int  g_dragSb = -1;                                 // curseur de volume en cours de glissement (case)
-static const int kSbRowH = 40, kSbCellW = 1104, kSbCellH = 34;
-// Seules les cases utiles sont affichées, une par ligne : les sons importés, puis UNE seule case « Importer un son »
-// (la première case libre, tant qu'il reste de la place). Renvoie la ligne d'affichage de la case s, ou -1 si elle est masquée.
+static const int kSbRowH = 44, kSbCellW = 1104, kSbCellH = 44, kSbHdrH = 64;   // kSbHdrH : en-tête de la carte (logo + titre + « Importer un son »)
+// Seules les cases utiles sont affichées, une par ligne (les sons importés). L'import se fait avec le bouton « Importer un son » de l'en-tête.
+// Renvoie la ligne d'affichage de la case s, ou -1 si elle est masquée (case vide).
 static int SbVisPos(int s)
 {
     int pos = 0;
     for (int i = 0; i < SB_MAX_SOUNDS; ++i) {
         if (g_sbe[i].used) { if (i == s) return pos; ++pos; }
-    }
-    if (!g_sbe[s].used) {
-        for (int i = 0; i < s; ++i) if (!g_sbe[i].used) return -1;   // ce n'est pas la première case libre
-        return pos;
     }
     return -1;
 }
@@ -1926,28 +1922,35 @@ static int SbVisCount()
 {
     int n = 0;
     for (int i = 0; i < SB_MAX_SOUNDS; ++i) if (g_sbe[i].used) ++n;
-    return n < SB_MAX_SOUNDS ? n + 1 : n;
+    return n;
 }
-static int SbCardH() { return SbVisCount() * kSbRowH + 16; }   // la carte Soundboard s'adapte au nombre de sons
+static int SbFreeSlot()   // première case libre (pour « Importer un son »), -1 s'il n'en reste plus
+{
+    for (int i = 0; i < SB_MAX_SOUNDS; ++i) if (!g_sbe[i].used) return i;
+    return -1;
+}
+static int SbCardH() { return kSbHdrH + 8 + std::max(SbVisCount(), 1) * kSbRowH + 12; }   // la carte Soundboard s'adapte au nombre de sons
 static RECT SbCell(int s)
 {
     int p = SbVisPos(s); if (p < 0) p = 0;
     RECT r;
-    r.left = kRcSb.left + 12; r.top = kRcSb.top + 8 + p * kSbRowH;
+    r.left = kRcSb.left + 12; r.top = kRcSb.top + kSbHdrH + 4 + p * kSbRowH;
     r.right = r.left + kSbCellW; r.bottom = r.top + kSbCellH;
     return r;
 }
-static RECT SbPlayR(const RECT& c)   { RECT r = { c.left + 6,   c.top + 3, c.left + 34,  c.top + 31 }; return r; }
+static RECT SbImportR() { RECT r = { kRcSb.right - 20 - 176, kRcSb.top + 14, kRcSb.right - 20, kRcSb.top + 50 }; return r; }   // bouton « Importer un son » (en-tête, à droite)
+static RECT SbPlayR(const RECT& c)   { RECT r = { c.left + 8,   c.top + 6, c.left + 40,  c.top + 38 }; return r; }
 static RECT SbSliderR(const RECT& c) { RECT r = { c.left + 430, c.top,     c.left + 766, c.bottom };   return r; }   // zone de clic du curseur
-static RECT SbHkR(const RECT& c)     { RECT r = { c.right - 144, c.top + 3, c.right - 56, c.top + 31 }; return r; }
-static RECT SbPitR(const RECT& c)    { RECT r = { c.right - 224, c.top + 3, c.right - 192, c.top + 31 }; return r; }   // bouton Pitch (à gauche du Vibrato)
-static RECT SbVibR(const RECT& c)    { RECT r = { c.right - 184, c.top + 3, c.right - 152, c.top + 31 }; return r; }   // bouton Vibrato (à gauche du raccourci)
-static RECT SbDelR(const RECT& c)    { RECT r = { c.right - 48, c.top + 3, c.right - 6, c.top + 31 }; return r; }
+static RECT SbHkR(const RECT& c)     { RECT r = { c.right - 144, c.top + 8, c.right - 56, c.top + 36 }; return r; }
+static RECT SbPitR(const RECT& c)    { RECT r = { c.right - 224, c.top + 8, c.right - 192, c.top + 36 }; return r; }   // bouton Pitch (à gauche du Vibrato)
+static RECT SbVibR(const RECT& c)    { RECT r = { c.right - 184, c.top + 8, c.right - 152, c.top + 36 }; return r; }   // bouton Vibrato (à gauche du raccourci)
+static RECT SbDelR(const RECT& c)    { RECT r = { c.right - 48, c.top + 8, c.right - 6, c.top + 36 }; return r; }
 static const int kSbTrackX0 = 440, kSbTrackW = 320;        // course du curseur, relative à la case
 static const int B_SBREC = B_SB + 8 * SB_MAX_SOUNDS;     // bouton « Enregistrer » (hors des cases)
 static int SbHit(int x, int y)
 {
     if (PtIn(kRcSbRec, x, y)) return B_SBREC;
+    { const int fs = SbFreeSlot(); if (fs >= 0 && PtIn(SbImportR(), x, y)) return B_SB + fs * 8 + 4; }   // « Importer un son »
     for (int s = 0; s < SB_MAX_SOUNDS; ++s) {
         if (SbVisPos(s) < 0) continue;
         const RECT c = SbCell(s);
@@ -2320,7 +2323,7 @@ static void Layout(float lw, float lh)
         P(kRcEqPanel, PL, T, PR, cur + 40 + 14);
     }
     // bloc 5 (tout en bas) : plugins ajoutés (.dll), sur toute la largeur
-    const int listTop = (g_tab == TAB_MIC ? v2 : v1) + kHv + 40;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
+    const int listTop = (g_tab == TAB_MIC ? v2 : v1) + kHv + 60;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
     {   // la liste ne prend que la place nécessaire (réduite par le bas) ; si la fenêtre est agrandie, elle suit et affiche plus de lignes
         const int avail = std::max(1, ((int)lh - (listTop + 10 + 34 + 24)) / kRowH), cnt = (int)g_manual.size();   // la liste remplit la place restante de l'onglet
         g_rowsVis = cnt == 0 ? 2 : std::max(1, std::min(cnt, avail));
@@ -4613,58 +4616,78 @@ static void DrawOrdPanel(Graphics& g)
     }
 }
 
+static const Color kSbPurple(255, 108, 76, 240), kSbPurpleHot(255, 138, 112, 255), kSbPurpleDown(255, 86, 58, 210), kSbLav(255, 196, 178, 255);   // accent de l'onglet Soundboard
 static void DrawSoundboard(Graphics& g)
 {
-    Txt(g, TR(L"SOUNDBOARD"), 11, true, cMuted, RectF((REAL)kRcSb.left, (REAL)kRcSb.top - 20, 300, 16));
-    Txt(g, TR(L"mp3 / wav · 10 s max"), 11, false, cMuted, RectF((REAL)kRcSb.right - 500, (REAL)kRcSb.top - 20, 500, 16), StringAlignmentFar);
-    FillRound(g, RF(kRcSb), 12, cCard);
-    for (int s = 0; s < SB_MAX_SOUNDS; ++s) {
-        if (SbVisPos(s) < 0) continue;
-        const RECT c = SbCell(s);
-        const RectF cf = RF(c);
-        const int base = B_SB + s * 8;
-        if (!g_sbe[s].used) {   // case vide : un clic ouvre l'import
-            const bool hot = g_hot == base + 4, down = hot && g_down == base + 4;
-            FillRound(g, cf, 8, down ? Color(14, 255, 255, 255) : hot ? Color(46, 255, 255, 255) : Color(16, 255, 255, 255));
+    const RectF card = RF(kRcSb);
+    FillRound(g, card, 22, Color(40, 255, 255, 255));   // même carte que les plugins de l'onglet « Micro »
+    const int nVis = SbVisCount();
+    {   // en-tête : logo onde + titre souligné à gauche, « Importer un son » à droite
+        static const float hs[5] = { 10, 22, 32, 20, 8 };
+        Pen lp(kSbLav, 3.0f); lp.SetStartCap(LineCapRound); lp.SetEndCap(LineCapRound);
+        const float x0 = card.X + 24.0f, cy = card.Y + 32.0f;
+        for (int i = 0; i < 5; ++i) g.DrawLine(&lp, x0 + i * 6.5f, cy - hs[i] * 0.5f, x0 + i * 6.5f, cy + hs[i] * 0.5f);
+        const wchar_t* title = TR(L"Soundboard");
+        Txt(g, title, 18, true, kSbLav, RectF(card.X + 66.0f, card.Y + 16.0f, 320.0f, 32.0f));
+        FillRound(g, RectF(card.X + 22.0f, card.Y + 54.0f, 44.0f + TextW(g, title, 18, true), 3.0f), 1.5f, kSbPurple);
+        const int fs = SbFreeSlot();
+        const RECT ir = SbImportR();
+        if (fs >= 0) {
+            const int ib = B_SB + fs * 8 + 4;
+            const bool hot = g_hot == ib, down = hot && g_down == ib;
+            FillRound(g, RF(ir), 18, down ? Color(16, 255, 255, 255) : hot ? Color(70, 255, 255, 255) : Color(28, 255, 255, 255));
             std::wstring t = L"+   " + std::wstring(TR(L"Importer un son"));
-            Txt(g, t.c_str(), 13, false, hot ? cText : Color(255, 176, 172, 208), cf, StringAlignmentCenter);
-            continue;
+            Txt(g, t.c_str(), 13, false, hot ? cText : Color(255, 214, 210, 236), RF(ir), StringAlignmentCenter);
         }
-        FillRound(g, cf, 8, Color(22, 255, 255, 255));
-        // bouton lecture (triangle)
+        Txt(g, TR(L"mp3 / wav · 10 s max"), 11, false, cMuted, RectF((REAL)ir.left - 316.0f, card.Y + 22.0f, 300.0f, 16.0f), StringAlignmentFar);
+    }
+    FillRound(g, RectF(card.X + 12.0f, card.Y + (REAL)kSbHdrH, (REAL)kSbCellW, (REAL)(8 + std::max(nVis, 1) * kSbRowH)), 16, Color(46, 0, 0, 0));   // fond des lignes
+    if (nVis == 0)
+        Txt(g, TR(L"Aucun son"), 13, false, cMuted, RectF(card.X + 12.0f, card.Y + (REAL)kSbHdrH + 4.0f, (REAL)kSbCellW, (REAL)kSbRowH), StringAlignmentCenter);
+    for (int s = 0; s < SB_MAX_SOUNDS; ++s) {
+        const int vp = SbVisPos(s);
+        if (vp < 0) continue;
+        const RECT c = SbCell(s);
+        const int base = B_SB + s * 8;
+        if (vp > 0) {   // fine séparation entre deux lignes
+            Pen sep(Color(22, 255, 255, 255), 1.0f);
+            g.DrawLine(&sep, (float)c.left + 10.0f, (float)c.top, (float)c.right - 10.0f, (float)c.top);
+        }
+        // bouton lecture : rond violet
         {
             const RECT pr = SbPlayR(c);
             const bool hot = g_hot == base, down = hot && g_down == base;
-            FillRound(g, RF(pr), 8, down ? Color(255, 205, 165, 80) : hot ? Color(255, 249, 214, 140) : cYellow);
+            SolidBrush pb(down ? kSbPurpleDown : hot ? kSbPurpleHot : kSbPurple);
+            g.FillEllipse(&pb, RF(pr));
             const float cx = (float)(pr.left + pr.right) * 0.5f + 1.0f, cy = (float)(pr.top + pr.bottom) * 0.5f;
-            SolidBrush tb(Color(255, 44, 38, 80));
+            SolidBrush tb(Color(255, 255, 255, 255));
             if (SbIsPlaying(s)) {   // en lecture : logo Pause (deux barres)
                 g.FillRectangle(&tb, cx - 6.0f, cy - 6.0f, 4.0f, 12.0f);
                 g.FillRectangle(&tb, cx + 2.0f, cy - 6.0f, 4.0f, 12.0f);
             } else {                // logo Play (triangle)
-                PointF tri[3] = { PointF(cx - 4.5f, cy - 6.0f), PointF(cx - 4.5f, cy + 6.0f), PointF(cx + 6.0f, cy) };
+                PointF tri[3] = { PointF(cx - 4.5f, cy - 6.5f), PointF(cx - 4.5f, cy + 6.5f), PointF(cx + 6.5f, cy) };
                 g.FillPolygon(&tb, tri, 3);
             }
         }
         // nom
-        Txt(g, g_sbe[s].name, 14, false, cText, RectF((REAL)c.left + 42, (REAL)c.top, 378, (REAL)(c.bottom - c.top)));
+        Txt(g, g_sbe[s].name, 14, false, cText, RectF((REAL)c.left + 58, (REAL)c.top, 362, (REAL)(c.bottom - c.top)));
         // curseur de volume propre à ce son
         {
             const int vol = g_sb ? (int)g_sb->slot[s].volume : 100;
             const float x0 = (float)(c.left + kSbTrackX0), x1 = x0 + (float)kSbTrackW, my = (float)(c.top + c.bottom) * 0.5f;
             const bool hot = g_hot == base + 1 || g_dragSb == s;
-            Pen tr(Color(70, 255, 255, 255), 4.0f); tr.SetStartCap(LineCapRound); tr.SetEndCap(LineCapRound);
+            Pen tr(Color(46, 255, 255, 255), 5.0f); tr.SetStartCap(LineCapRound); tr.SetEndCap(LineCapRound);
             g.DrawLine(&tr, x0, my, x1, my);
             const float xv = x0 + (x1 - x0) * (float)vol / 100.0f;
             if (vol > 0) {
-                Pen fp(cYellow, 4.0f); fp.SetStartCap(LineCapRound); fp.SetEndCap(LineCapRound);
+                Pen fp(kSbPurple, 5.0f); fp.SetStartCap(LineCapRound); fp.SetEndCap(LineCapRound);
                 g.DrawLine(&fp, x0, my, xv, my);
             }
-            SolidBrush th(hot ? Color(255, 255, 255, 255) : cText);
-            g.FillEllipse(&th, xv - 7.0f, my - 7.0f, 14.0f, 14.0f);
+            SolidBrush th(hot ? Color(255, 255, 255, 255) : Color(255, 226, 218, 255));
+            g.FillEllipse(&th, xv - 8.0f, my - 8.0f, 16.0f, 16.0f);
             wchar_t pc[16];
             StringCchPrintfW(pc, 16, L"%d %%", vol);
-            Txt(g, pc, 12, true, cMuted, RectF((REAL)(c.left + kSbTrackX0 + kSbTrackW + 8), (REAL)c.top, 44, (REAL)(c.bottom - c.top)), StringAlignmentFar);
+            Txt(g, pc, 13, false, cText, RectF((REAL)(c.left + kSbTrackX0 + kSbTrackW + 8), (REAL)c.top, 50, (REAL)(c.bottom - c.top)), StringAlignmentFar);
         }
         // pitch (jaune = actif)
         {
@@ -4716,15 +4739,21 @@ static void DrawSoundboard(Graphics& g)
             if (hk.vk) { std::wstring t = HotkeyText(hk.mods, hk.vk); Txt(g, t.c_str(), 12, true, cText, RF(hr), StringAlignmentCenter); }
             else       Txt(g, TR(L"Raccourci"), 12, false, cMuted, RF(hr), StringAlignmentCenter);
         }
-        // retirer
+        // retirer : poubelle de l'égaliseur
         {
             const RECT dr = SbDelR(c);
             const bool hot = g_hot == base + 3, down = hot && g_down == base + 3;
-            FillRound(g, RF(dr), 8, down ? Color(24, 255, 255, 255) : hot ? Color(90, 255, 90, 90) : cCard);
+            FillRound(g, RF(dr), 8, down ? Color(24, 255, 255, 255) : hot ? Color(90, 255, 90, 90) : Color(0, 255, 255, 255));
+            const Color tc = hot ? Color(255, 255, 170, 170) : Color(255, 214, 210, 236);
             const float cx = (float)(dr.left + dr.right) * 0.5f, cy = (float)(dr.top + dr.bottom) * 0.5f;
-            Pen xp(hot ? Color(255, 255, 150, 150) : cMuted, 2.0f); xp.SetStartCap(LineCapRound); xp.SetEndCap(LineCapRound);
-            g.DrawLine(&xp, cx - 5, cy - 5, cx + 5, cy + 5);
-            g.DrawLine(&xp, cx - 5, cy + 5, cx + 5, cy - 5);
+            Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+            g.DrawLine(&p, cx - 8.0f, cy - 5.0f, cx + 8.0f, cy - 5.0f);                                  // couvercle
+            PointF poignee[4] = { PointF(cx - 3.0f, cy - 5.0f), PointF(cx - 3.0f, cy - 8.0f), PointF(cx + 3.0f, cy - 8.0f), PointF(cx + 3.0f, cy - 5.0f) };
+            g.DrawLines(&p, poignee, 4);
+            PointF corps[4] = { PointF(cx - 6.0f, cy - 2.0f), PointF(cx - 5.0f, cy + 8.0f), PointF(cx + 5.0f, cy + 8.0f), PointF(cx + 6.0f, cy - 2.0f) };
+            g.DrawLines(&p, corps, 4);
+            g.DrawLine(&p, cx - 2.0f, cy + 1.0f, cx - 2.0f, cy + 5.0f);
+            g.DrawLine(&p, cx + 2.0f, cy + 1.0f, cx + 2.0f, cy + 5.0f);
         }
     }
     {   // bouton « Enregistrer » sous la carte : enregistre ce que joue le PC ; recliquer pendant l'enregistrement le coupe
