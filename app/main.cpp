@@ -2437,7 +2437,7 @@ static RECT MixCardRect(int vis)
     const int napps = std::max(1, MixShown() - m);   // le micro n'est pas compté dans le centrage
     const int total = napps * kMixPitch - (kMixPitch - kMixCardW);
     int left = 24 + (1128 - total) / 2;
-    if (m) left = std::max(left, kRcSide.right + kMixMicOffset + kMixCardW + kMixMicGap);
+    if (m) left = std::max(left, (int)kRcSide.right + kMixMicOffset + kMixCardW + kMixMicGap);   // (int) : kRcSide.right est un LONG
     r.left = left + (vis - m) * kMixPitch; r.right = r.left + kMixCardW; return r;
 }
 static int  MixTrackTop(const RECT& c) { return c.top + 146; }       // haut de la course du curseur vertical (100 %)
