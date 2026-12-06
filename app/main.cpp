@@ -2292,7 +2292,10 @@ static void Layout(float lw, float lh)
                 if (nhk >= 2) { P(kRcDHk1, hr - bw, bt, hr, bb); P(kRcDHk0, hr - bw - 12 - bw, bt, hr - bw - 12, bb); }
                 else if (nhk == 1) P(kRcDHk0, hr - bw, bt, hr, bb);
             }
-            P(kRcDDef, cCr - 300, cb + 14 + 320 + 14, cCr, cb + 14 + 320 + 64);   // « Valeurs par défaut » : même place que dans le De-esser
+            {   // « Valeurs par défaut » : à 14 px sous les graphiques (comme dans le De-esser), ou à 14 px sous la carte s'il n'y a pas de graphique
+                const int dy = (g_detail == 6 || g_detail == 7) ? cb + 14 + 320 + 14 : cb + 14;
+                P(kRcDDef, cCr - 300, dy, cCr, dy + 50);
+            }
         }
         if (g_detail == 5) {   // De-esser : une grande carte (logo, titre, interrupteur ; 3 réglages côte à côte), puis le graphique pleine largeur, puis « Valeurs par défaut »
             const int top = kTop, cb = kTop + 236, cw = (cCr - 24 - 56) / 3;
@@ -3775,7 +3778,7 @@ static void DrawCompGraphs(Graphics& g)
     const int gk = 6;
     const float x0 = (float)kRcCard[gk].left, wt = (float)(kRcCard[gk].right - kRcCard[gk].left), w = (wt - 12.0f) * 0.5f;   // deux graphiques côte à côte, sous la grande carte
     const float y0 = (float)kRcCard[gk].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;
-    const float h1 = std::min(330.0f, yEnd - y0), h2 = h1;
+    const float h1 = std::min(320.0f, yEnd - y0), h2 = h1;
     float L, T, R, B;
 
     // 1) courbe d'entrée / sortie
@@ -3835,7 +3838,7 @@ static void DrawGateGraphs(Graphics& g)
     const int gk = 7;
     const float x0 = (float)kRcCard[gk].left, wt = (float)(kRcCard[gk].right - kRcCard[gk].left), w = (wt - 12.0f) * 0.5f;   // deux graphiques côte à côte, sous la grande carte
     const float y0 = (float)kRcCard[gk].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;
-    const float h1 = std::min(330.0f, yEnd - y0), h2 = h1;
+    const float h1 = std::min(320.0f, yEnd - y0), h2 = h1;
     float L, T, R, B;
 
     // 1) courbe d'entrée / sortie : sous le seuil, le son est baissé de « Réduction » dB ; la zone orange = hystérésis (le gate se referme à seuil - 4 dB)
