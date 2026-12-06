@@ -2272,6 +2272,14 @@ static void Layout(float lw, float lh)
         P(kRcDHk0, cCl, by, cCr, by + 50); if (nhk >= 1) by += 62;
         P(kRcDHk1, cCl, by, cCr, by + 50); if (nhk >= 2) by += 62;
         P(kRcDDef, cCl, by, cCr, by + 50);
+        if (g_detail == 5) {   // De-esser : une grande carte (logo, titre, interrupteur ; 3 réglages côte à côte), puis le graphique pleine largeur, puis « Valeurs par défaut »
+            const int top = kTop, cb = kTop + 236, cw = (cCr - 24 - 56) / 3;
+            P(kRcCard[5], 24, top, cCr, cb);
+            for (int i = 0; i < 3; ++i) P(kRcPar[i], 24 + 28 + i * cw, top + 60, 24 + 28 + (i + 1) * cw, cb);
+            P(kRcDTog, cCr - 28 - 80, top + 24, cCr - 28, top + 66);   // interrupteur de l'en-tête
+            const int gy = cb + 14, gb = gy + 320;                       // graphique : gy .. gb
+            P(kRcDDef, cCr - 300, gb + 14, cCr, gb + 64);
+        }
     }
     P(kRcStatus,  24, 514, 384, 586);
     // panneau de l'égaliseur (vue « paramètres ») : une grande carte, comme sur le modèle fourni
@@ -3889,8 +3897,8 @@ static float DesSibDb(float khz)   // spectre d'un « s » : peu de graves, une 
 static void DrawDesGraph(Graphics& g)
 {
     const float thr = ParVal(5, kParDes[0]), fc = ParVal(5, kParDes[1]) / 1000.0f, maxRed = std::min(30.0f, ParVal(5, kParDes[2]));
-    const float x0 = (float)kRcPar[2].left, w = (float)(kRcPar[2].right - kRcPar[2].left);   // même largeur que la carte « Réduction max »
-    const float y0 = (float)kRcPar[2].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;           // juste en dessous de cette carte
+    const float x0 = (float)kRcCard[5].left, w = (float)(kRcCard[5].right - kRcCard[5].left);   // même largeur que la grande carte
+    const float y0 = (float)kRcCard[5].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;            // juste en dessous
     const float h = std::min(320.0f, yEnd - y0);
     if (h < 150.0f) return;
     const RectF rc(x0, y0, w, h);
@@ -3955,16 +3963,90 @@ static void DrawDesGraph(Graphics& g)
     }
 }
 
+// Logo du De-esser (fourni) : 5 barres arrondies, coupées net par un trait pointillé (le seuil) ; boîte de 42 x 22 centrée en (cx, cy)
+static void DrawDesLogoAt(Graphics& g, float cx, float cy, float sc, bool on)
+{
+    GraphicsState st = g.Save();
+    g.TranslateTransform(cx, cy);
+    g.ScaleTransform(sc, sc);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    const Color col = on ? Color(255, 245, 245, 250) : Color(150, 255, 255, 255);
+    static const float topY[5] = { -1.0f, -11.0f, -11.0f, -11.0f, -4.0f };   // sommet de chaque barre (les 3 hautes touchent le seuil)
+    Pen bar(col, 5.0f);
+    for (int i = 0; i < 5; ++i) {
+        const float x = -18.5f + 9.0f * (float)i;
+        const bool cut = topY[i] <= -10.9f;
+        bar.SetStartCap(cut ? LineCapFlat : LineCapRound);   // barre coupée au seuil : sommet plat
+        bar.SetEndCap(LineCapRound);
+        g.DrawLine(&bar, x, topY[i] + (cut ? 0.0f : 2.5f), x, 11.0f - 2.5f);
+    }
+    Pen thr(col, 1.4f);
+    const REAL dp[2] = { 3.0f, 1.4f };
+    thr.SetDashPattern(dp, 2);
+    g.DrawLine(&thr, -21.0f, -10.3f, 21.0f, -10.3f);
+    g.Restore(st);
+}
+
+// Vue « paramètres » du De-esser : une seule carte (en-tête : logo, titre, interrupteur) puis les 3 réglages côte à côte
+static void DrawDesPanel(Graphics& g)
+{
+    const int slot = g_desSlot;
+    const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
+    const RectF rc = RF(kRcCard[5]);
+    FillRound(g, rc, 22, Color(40, 255, 255, 255));
+    DrawDesLogoAt(g, rc.X + 58.0f, rc.Y + 45.0f, 1.7f, on);
+    Txt(g, TR(kCardTitle[5]), 24, true, cText, RectF(rc.X + 112.0f, rc.Y + 22.0f, 420.0f, 46.0f), StringAlignmentNear, StringAlignmentCenter);
+    {   // interrupteur Activé / Désactivé : piste violette + rond jaune quand c'est actif
+        const RECT& r = kRcDTog;
+        const bool hot = g_hot == B_DTOG, down = hot && g_down == B_DTOG;
+        const float h = (float)(r.bottom - r.top), d = h - 10.0f;
+        FillRound(g, RF(r), h * 0.5f, on ? (down ? Color(255, 96, 72, 210) : hot ? Color(255, 128, 104, 245) : Color(255, 112, 86, 232))
+                                         : (down ? Color(40, 255, 255, 255) : hot ? Color(95, 255, 255, 255) : Color(70, 255, 255, 255)));
+        const float kx = on ? (float)r.right - 5.0f - d : (float)r.left + 5.0f, ky = (float)r.top + 5.0f;
+        if (on) { SolidBrush gl(Color(70, 255, 214, 92)); g.FillEllipse(&gl, kx - 4.0f, ky - 4.0f, d + 8.0f, d + 8.0f); }
+        SolidBrush kb(on ? cYellow : Color(255, 226, 220, 240));
+        g.FillEllipse(&kb, kx, ky, d, d);
+    }
+    int n = 0; const ParDesc* pd = DetailPars(5, &n);
+    for (int i = 0; i < n && i < 3; ++i) {
+        const RECT& c = kRcPar[i];
+        const ParDesc& d = pd[i];
+        const bool hot = g_hot == B_SLIDER + i || g_dragSl == i;
+        const float v = ParVal(5, d);
+        const float cw = (float)(c.right - c.left), cx = (float)(c.left + c.right) * 0.5f;
+        if (i > 0) { Pen dv(Color(46, 255, 255, 255), 1.0f); g.DrawLine(&dv, (float)c.left, (float)c.top + 30.0f, (float)c.left, (float)c.bottom - 22.0f); }   // séparation entre les réglages
+        Txt(g, TR(d.label), 16, false, on ? cText : Color(190, 255, 255, 255), RectF((REAL)c.left, (REAL)c.top + 36.0f, cw, 26.0f), StringAlignmentCenter);
+        wchar_t num[32], unit[24];
+        FmtParts(d.fmt, v, num, unit);
+        const float wn = TextW(g, num, 28, true), wu = unit[0] ? TextW(g, unit, 14, true) : 0.0f;
+        const float tot = wn + (unit[0] ? 6.0f + wu : 0.0f), xs = cx - tot * 0.5f;
+        Txt(g, num, 28, true, on ? cText : Color(200, 255, 255, 255), RectF(xs - 4.0f, (REAL)c.top + 72.0f, wn + 14.0f, 40.0f));
+        if (unit[0]) Txt(g, unit, 14, true, Color(200, 255, 255, 255), RectF(xs + wn + 6.0f, (REAL)c.top + 88.0f, wu + 12.0f, 24.0f));
+        float x0, x1; SliderRange(i, &x0, &x1);
+        const float cy = (float)c.bottom - 36.0f;
+        const float f = (d.mx > d.mn) ? (v - d.mn) / (d.mx - d.mn) : 0.0f;
+        const float kx = x0 + (x1 - x0) * f, kr = hot ? 11.0f : 10.0f;
+        FillRound(g, RectF(x0, cy - 4.0f, x1 - x0, 8.0f), 4.0f, Color(55, 255, 255, 255));
+        if (kx > x0 + 1.0f) FillRound(g, RectF(x0, cy - 4.0f, kx - x0, 8.0f), 4.0f, on ? kPlugCol[5] : Color(170, 255, 255, 255));
+        SolidBrush sh(Color(60, 0, 0, 0)), kb(Color(255, 255, 255, 255));
+        g.FillEllipse(&sh, kx - kr, cy - kr + 2.0f, kr * 2, kr * 2);
+        g.FillEllipse(&kb, kx - kr, cy - kr, kr * 2, kr * 2);
+    }
+}
+
 // Vue « paramètres » : carte résumé + boutons à droite, curseurs à gauche (l'égaliseur affiche son panneau à la place des curseurs)
 static void DrawDetail(Graphics& g)
 {
     const int k = g_detail;
     const int slot = *BuiltinSlotVar(k);
     const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
-    if (k != 1) DrawCard(g, k);   // égaliseur : plus de carte résumé à droite
     int n = 0; const ParDesc* d = DetailPars(k, &n);
-    for (int i = 0; i < n; ++i) DrawParCard(g, k, i, d[i]);
-    if (k != 1) DrawBtn(g, B_DTOG, on ? TR(L"Désactiver") : TR(L"Activer"), on ? 2 : 1);   // égaliseur : l'activation est sur la pastille de l'en-tête
+    if (k == 5) DrawDesPanel(g);   // De-esser : une grande carte (logo, titre, interrupteur, 3 réglages côte à côte)
+    else {
+        if (k != 1) DrawCard(g, k);   // égaliseur : plus de carte résumé à droite
+        for (int i = 0; i < n; ++i) DrawParCard(g, k, i, d[i]);
+        if (k != 1) DrawBtn(g, B_DTOG, on ? TR(L"Désactiver") : TR(L"Activer"), on ? 2 : 1);   // égaliseur : l'activation est sur la pastille de l'en-tête
+    }
     for (int h = 0; h < 2; ++h) {
         const int hk = DetailHk(k, h);
         if (hk < 0) continue;
