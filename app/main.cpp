@@ -2276,14 +2276,21 @@ static void Layout(float lw, float lh)
             const int ch = 320;
             P(kRcCard[0], cCl, kTop, cCr, kTop + ch);
             P(kRcPar[0], 24, kTop + 190, 756, kTop + 296);
-            P(kRcDTog, cCl + 140, kTop + 176, cCl + 220, kTop + 218);
+            P(kRcDTog, cCr - 28 - 68, kTop + 22, cCr - 28, kTop + 56);   // interrupteur en haut à droite de la carte (même taille que celui de l'égaliseur)
             P(kRcDDef, cCl + 16, kTop + ch - 66, cCr - 16, kTop + ch - 16);
+        }
+        if (g_detail == 6 || g_detail == 7) {   // Compresseur / Noise Gate : comme le De-esser (grande carte, 5 réglages côte à côte, puis les graphiques)
+            const int top = kTop, cb = kTop + 236, np = 5, cw = (cCr - 24 - 56) / np;
+            P(kRcCard[g_detail], 24, top, cCr, cb);
+            for (int i = 0; i < np; ++i) P(kRcPar[i], 24 + 28 + i * cw, top + 60, 24 + 28 + (i + 1) * cw, cb);
+            P(kRcDTog, cCr - 28 - 68, top + 28, cCr - 28, top + 62);
+            P(kRcDDef, cCr - 28 - 68 - 16 - 210, top + 24, cCr - 28 - 68 - 16, top + 66);   // « Valeurs par défaut » dans l'en-tête
         }
         if (g_detail == 5) {   // De-esser : une grande carte (logo, titre, interrupteur ; 3 réglages côte à côte), puis le graphique pleine largeur, puis « Valeurs par défaut »
             const int top = kTop, cb = kTop + 236, cw = (cCr - 24 - 56) / 3;
             P(kRcCard[5], 24, top, cCr, cb);
             for (int i = 0; i < 3; ++i) P(kRcPar[i], 24 + 28 + i * cw, top + 60, 24 + 28 + (i + 1) * cw, cb);
-            P(kRcDTog, cCr - 28 - 80, top + 24, cCr - 28, top + 66);   // interrupteur de l'en-tête
+            P(kRcDTog, cCr - 28 - 68, top + 28, cCr - 28, top + 62);   // interrupteur de l'en-tête (même taille que celui de l'égaliseur)
             const int gy = cb + 14, gb = gy + 320;                       // graphique : gy .. gb
             P(kRcDDef, cCr - 300, gb + 14, cCr, gb + 64);
         }
@@ -3757,9 +3764,10 @@ static void DrawThreshold(Graphics& g, float x, float T, float B, float L, float
 static void DrawCompGraphs(Graphics& g)
 {
     const float thr = ParVal(6, kParComp[0]), ratio = ParVal(6, kParComp[1]), att = ParVal(6, kParComp[2]), rel = ParVal(6, kParComp[3]), mk = ParVal(6, kParComp[4]);
-    const float x0 = (float)kRcDDef.left, w = (float)(kRcDDef.right - kRcDDef.left);
-    const float y0 = (float)kRcDDef.bottom + 16.0f, yEnd = (float)kBaseH - 16.0f;
-    const float h1 = 236.0f, h2 = yEnd - (y0 + h1 + 12.0f);
+    const int gk = 6;
+    const float x0 = (float)kRcCard[gk].left, wt = (float)(kRcCard[gk].right - kRcCard[gk].left), w = (wt - 12.0f) * 0.5f;   // deux graphiques côte à côte, sous la grande carte
+    const float y0 = (float)kRcCard[gk].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;
+    const float h1 = std::min(330.0f, yEnd - y0), h2 = h1;
     float L, T, R, B;
 
     // 1) courbe d'entrée / sortie
@@ -3782,7 +3790,7 @@ static void DrawCompGraphs(Graphics& g)
     }
     // 2) réponse dans le temps : silence -> voix forte -> silence (la distance entrée / sortie = réduction de gain)
     if (h2 > 90.0f) {
-        const RectF rc(x0, y0 + h1 + 12.0f, w, h2);
+        const RectF rc(x0 + w + 12.0f, y0, w, h2);
         GraphPanel(g, rc, TR(L"Réponse dans le temps"));
         GraphPlotRect(rc, &L, &T, &R, &B);
         const float tmax = 1200.0f;
@@ -3816,9 +3824,10 @@ static void DrawCompGraphs(Graphics& g)
 static void DrawGateGraphs(Graphics& g)
 {
     const float thr = ParVal(7, kParNg[0]), att = ParVal(7, kParNg[1]), hold = ParVal(7, kParNg[2]), rel = ParVal(7, kParNg[3]), red = ParVal(7, kParNg[4]);
-    const float x0 = (float)kRcDDef.left, w = (float)(kRcDDef.right - kRcDDef.left);
-    const float y0 = (float)kRcDDef.bottom + 16.0f, yEnd = (float)kBaseH - 16.0f;
-    const float h1 = 236.0f, h2 = yEnd - (y0 + h1 + 12.0f);
+    const int gk = 7;
+    const float x0 = (float)kRcCard[gk].left, wt = (float)(kRcCard[gk].right - kRcCard[gk].left), w = (wt - 12.0f) * 0.5f;   // deux graphiques côte à côte, sous la grande carte
+    const float y0 = (float)kRcCard[gk].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;
+    const float h1 = std::min(330.0f, yEnd - y0), h2 = h1;
     float L, T, R, B;
 
     // 1) courbe d'entrée / sortie : sous le seuil, le son est baissé de « Réduction » dB ; la zone orange = hystérésis (le gate se referme à seuil - 4 dB)
@@ -3847,7 +3856,7 @@ static void DrawGateGraphs(Graphics& g)
     }
     // 2) réponse dans le temps : bruit de fond -> voix -> bruit de fond (ouverture : attaque, fermeture : maintien puis relâchement)
     if (h2 > 90.0f) {
-        const RectF rc(x0, y0 + h1 + 12.0f, w, h2);
+        const RectF rc(x0 + w + 12.0f, y0, w, h2);
         GraphPanel(g, rc, TR(L"Réponse dans le temps"));
         GraphPlotRect(rc, &L, &T, &R, &B);
         const float tmax = 1600.0f;
@@ -4011,21 +4020,29 @@ static void DrawDesLogoAt(Graphics& g, float cx, float cy, float sc, bool on)
 }
 
 // Vue « paramètres » du De-esser : une seule carte (en-tête : logo, titre, interrupteur) puis les 3 réglages côte à côte
-static void DrawDesPanel(Graphics& g)
+static void DrawParamsPanel(Graphics& g, int k)
 {
-    const int slot = g_desSlot;
+    const int slot = *BuiltinSlotVar(k);
     const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
-    const RectF rc = RF(kRcCard[5]);
+    const RectF rc = RF(kRcCard[k]);
     FillRound(g, rc, 22, Color(40, 255, 255, 255));
-    DrawDesLogoAt(g, rc.X + 58.0f, rc.Y + 45.0f, 1.7f, on);
-    Txt(g, TR(kCardTitle[5]), 24, true, cText, RectF(rc.X + 112.0f, rc.Y + 22.0f, 420.0f, 46.0f), StringAlignmentNear, StringAlignmentCenter);
+    if (k == 5) DrawDesLogoAt(g, rc.X + 58.0f, rc.Y + 45.0f, 1.7f, on);
+    else {   // logos du Compresseur / Noise Gate : les mêmes que sur les cartes, agrandis
+        int* px = k == 6 ? &kCompCx : &kNgCx; int* py = k == 6 ? &kCompCy : &kNgCy;
+        const int sx = *px, sy = *py; *px = 0; *py = 0;
+        GraphicsState ls = g.Save();
+        g.TranslateTransform(rc.X + 58.0f, rc.Y + 45.0f); g.ScaleTransform(1.5f, 1.5f);
+        if (k == 6) DrawCompButton(g); else DrawNgButton(g);
+        g.Restore(ls); *px = sx; *py = sy;
+    }
+    Txt(g, TR(kCardTitle[k]), 24, true, cText, RectF(rc.X + 112.0f, rc.Y + 22.0f, 420.0f, 46.0f), StringAlignmentNear, StringAlignmentCenter);
     DrawSwitch(g, kRcDTog, on, g_hot == B_DTOG, g_hot == B_DTOG && g_down == B_DTOG);   // interrupteur Activé / Désactivé
-    int n = 0; const ParDesc* pd = DetailPars(5, &n);
-    for (int i = 0; i < n && i < 3; ++i) {
+    int n = 0; const ParDesc* pd = DetailPars(k, &n);
+    for (int i = 0; i < n; ++i) {
         const RECT& c = kRcPar[i];
         const ParDesc& d = pd[i];
         const bool hot = g_hot == B_SLIDER + i || g_dragSl == i;
-        const float v = ParVal(5, d);
+        const float v = ParVal(k, d);
         const float cw = (float)(c.right - c.left), cx = (float)(c.left + c.right) * 0.5f;
         if (i > 0) { Pen dv(Color(46, 255, 255, 255), 1.0f); g.DrawLine(&dv, (float)c.left, (float)c.top + 30.0f, (float)c.left, (float)c.bottom - 22.0f); }   // séparation entre les réglages
         Txt(g, TR(d.label), 16, false, on ? cText : Color(190, 255, 255, 255), RectF((REAL)c.left, (REAL)c.top + 36.0f, cw, 26.0f), StringAlignmentCenter);
@@ -4040,7 +4057,7 @@ static void DrawDesPanel(Graphics& g)
         const float f = (d.mx > d.mn) ? (v - d.mn) / (d.mx - d.mn) : 0.0f;
         const float kx = x0 + (x1 - x0) * f, kr = hot ? 11.0f : 10.0f;
         FillRound(g, RectF(x0, cy - 4.0f, x1 - x0, 8.0f), 4.0f, Color(55, 255, 255, 255));
-        if (kx > x0 + 1.0f) FillRound(g, RectF(x0, cy - 4.0f, kx - x0, 8.0f), 4.0f, on ? kPlugCol[5] : Color(170, 255, 255, 255));
+        if (kx > x0 + 1.0f) FillRound(g, RectF(x0, cy - 4.0f, kx - x0, 8.0f), 4.0f, on ? kPlugCol[k] : Color(170, 255, 255, 255));
         SolidBrush sh(Color(60, 0, 0, 0)), kb(Color(255, 255, 255, 255));
         g.FillEllipse(&sh, kx - kr, cy - kr + 2.0f, kr * 2, kr * 2);
         g.FillEllipse(&kb, kx - kr, cy - kr, kr * 2, kr * 2);
@@ -4055,7 +4072,8 @@ static void DrawGainPanel(Graphics& g)
     const ParDesc& d = pd[0];
     const bool on = g_gainSlot >= 0 && g_sh && g_sh->slots[g_gainSlot].enabled;
     const bool hotS = g_hot == B_SLIDER || g_dragSl == 0;
-    const float v = ParVal(0, d);
+    float v = ParVal(0, d);
+    if (fabsf(v) < 0.05f) v = 0.0f;   // pas de « -0.0 »
     const Color bd(48, 255, 255, 255), dim(200, 255, 255, 255);
     wchar_t num[32], unit[24];
     FmtParts(d.fmt, v, num, unit);
@@ -4075,8 +4093,8 @@ static void DrawGainPanel(Graphics& g)
         FillRound(g, RectF(px, py, pw, ph), ph * 0.5f, Color(26, 255, 255, 255));
         { GraphicsPath pp; RoundPath(pp, RectF(px, py, pw, ph), ph * 0.5f); Pen ppn(Color(70, 255, 255, 255), 1.4f); g.DrawPath(&ppn, &pp); }
         const float xs = px + (pw - tot) * 0.5f;
-        Txt(g, num, 38, true, on ? cText : dim, RectF(xs - 4.0f, py, wn + 14.0f, ph));
-        if (unit[0]) Txt(g, unit, 18, true, dim, RectF(xs + wn + 8.0f, py + 8.0f, wu + 12.0f, ph - 8.0f));
+        Txt(g, num, 38, true, on ? cText : dim, RectF(xs - 4.0f, py, wn + 40.0f, ph));
+        if (unit[0]) Txt(g, unit, 18, true, dim, RectF(xs + wn + 10.0f, py + 8.0f, wu + 40.0f, ph - 8.0f));
     }
     {   // curseur
         float x0, x1; SliderRange(0, &x0, &x1);
@@ -4098,30 +4116,24 @@ static void DrawGainPanel(Graphics& g)
     // ---- carte de droite
     FillRound(g, rr, 22, Color(40, 255, 255, 255));
     { GraphicsPath bp; RoundPath(bp, rr, 22); Pen bpn(bd, 1.2f); g.DrawPath(&bpn, &bp); }
-    Txt(g, TR(kCardTitle[0]), 20, true, on ? cText : Color(200, 255, 255, 255), RectF(rr.X + 30.0f, rr.Y + 20.0f, rr.Width - 60.0f, 40.0f));
     Pen dv(Color(55, 255, 255, 255), 1.0f);
-    g.DrawLine(&dv, rr.X + 28.0f, rr.Y + 70.0f, rr.GetRight() - 28.0f, rr.Y + 70.0f);
+    g.DrawLine(&dv, rr.X + 28.0f, rr.Y + 76.0f, rr.GetRight() - 28.0f, rr.Y + 76.0f);
     {
         const float wn = TextW(g, num, 44, true), wu = unit[0] ? TextW(g, unit, 20, true) : 0.0f;
         const float tot = wn + (unit[0] ? 6.0f + wu : 0.0f), xs = rr.X + (rr.Width - tot) * 0.5f;
-        Txt(g, num, 44, true, on ? cText : dim, RectF(xs - 4.0f, rr.Y + 76.0f, wn + 14.0f, 70.0f));
-        if (unit[0]) Txt(g, unit, 20, true, dim, RectF(xs + wn + 6.0f, rr.Y + 98.0f, wu + 12.0f, 40.0f));
+        Txt(g, num, 44, true, on ? cText : dim, RectF(xs - 4.0f, rr.Y + 120.0f, wn + 40.0f, 70.0f));
+        if (unit[0]) Txt(g, unit, 20, true, dim, RectF(xs + wn + 10.0f, rr.Y + 142.0f, wu + 40.0f, 40.0f));
     }
-    g.DrawLine(&dv, rr.X + 28.0f, rr.Y + 156.0f, rr.GetRight() - 28.0f, rr.Y + 156.0f);
     DrawSwitch(g, kRcDTog, on, g_hot == B_DTOG, g_hot == B_DTOG && g_down == B_DTOG);
     {   // « Valeurs par défaut » avec une flèche circulaire
         const RECT& r = kRcDDef;
         const bool en = IsEnabled(B_DDEF), hot = en && g_hot == B_DDEF, down = hot && g_down == B_DDEF;
         FillRound(g, RF(r), 14, down ? Color(24, 255, 255, 255) : hot ? Color(80, 255, 255, 255) : cCard);
         const wchar_t* lab = TR(L"Valeurs par défaut");
-        const float wt = TextW(g, lab, 14, true), tot = 22.0f + 10.0f + wt;
-        const float cy = (float)(r.top + r.bottom) * 0.5f, x = (float)(r.left + r.right) * 0.5f - tot * 0.5f, ic = x + 9.0f;
-        Pen ap(cText, 2.0f); ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound);
-        g.DrawArc(&ap, ic - 9.0f, cy - 9.0f, 18.0f, 18.0f, 30.0f, 300.0f);
-        const float ex = ic + 9.0f * cosf(-0.5236f), ey = cy + 9.0f * sinf(-0.5236f);   // bout de l'arc (-30°)
-        g.DrawLine(&ap, ex, ey, ex - 6.0f, ey - 1.0f);
-        g.DrawLine(&ap, ex, ey, ex + 1.0f, ey - 6.5f);
-        Txt(g, lab, 14, true, cText, RectF(x + 32.0f, (REAL)r.top, wt + 12.0f, (REAL)(r.bottom - r.top)));
+        const float wt = TextW(g, lab, 14, true), tot = 26.0f + 12.0f + wt;
+        const float cy = (float)(r.top + r.bottom) * 0.5f, x = (float)(r.left + r.right) * 0.5f - tot * 0.5f;
+        DrawDesLogoAt(g, x + 13.0f, cy, 0.6f, true);   // logo fourni (photo 2)
+        Txt(g, lab, 14, true, cText, RectF(x + 38.0f, (REAL)r.top, wt + 40.0f, (REAL)(r.bottom - r.top)));
     }
 }
 
@@ -4132,7 +4144,7 @@ static void DrawDetail(Graphics& g)
     const int slot = *BuiltinSlotVar(k);
     const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
     int n = 0; const ParDesc* d = DetailPars(k, &n);
-    if (k == 5) DrawDesPanel(g);   // De-esser : une grande carte (logo, titre, interrupteur, 3 réglages côte à côte)
+    if (k == 5 || k == 6 || k == 7) DrawParamsPanel(g, k);   // De-esser, Compresseur, Noise Gate : une grande carte (logo, titre, interrupteur, réglages côte à côte)
     else if (k == 0) DrawGainPanel(g);   // Gain : grande carte (logo, titre, valeur, curseur) + carte à droite (valeur, interrupteur, valeurs par défaut)
     else {
         if (k != 1) DrawCard(g, k);   // égaliseur : plus de carte résumé à droite
