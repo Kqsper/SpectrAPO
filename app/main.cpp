@@ -2198,13 +2198,14 @@ static void Layout(float lw, float lh)
         P(kRcCard[6], mAl, v2, mAr, v2 + kHv);   // Compresseur
         P(kRcCard[7], mBl, v2, mBr, v2 + kHv);   // Noise Gate
     } else if (g_tab == TAB_FX) {   // onglet « Effets »
-        P(kRcCard[4],  cAl, v0, cAr, v0 + kHp);  // Pitch
-        P(kRcCard[3],  cBl, v0, cBr, v0 + kHv);  // Delay
-        P(kRcCard[2],  cCl, v0, cCr, v0 + kHv);  // Reverb
-        P(kRcCard[9],  cAl, v1, cAr, v1 + kHv);  // Mégaphone
-        P(kRcCard[10], cBl, v1, cBr, v1 + kHv);  // Vibrato
+        const int mAl = 24, mAr = 576, mBl = 600, mBr = 1152;   // mêmes cartes que dans l'onglet « Micro » : 2 colonnes
+        P(kRcCard[4],  mAl, v0, mAr, v0 + kHv);  // Pitch
+        P(kRcCard[3],  mBl, v0, mBr, v0 + kHv);  // Delay
+        P(kRcCard[2],  mAl, v1, mAr, v1 + kHv);  // Reverb
+        P(kRcCard[9],  mBl, v1, mBr, v1 + kHv);  // Mégaphone
+        P(kRcCard[10], mAl, v2, mAr, v2 + kHv);  // Vibrato
     }
-    for (int k = 0; k < 11; ++k) { kSecX[k] = (float)kRcCard[k].left; kSecY[k] = (float)(kRcCard[k].top + (k == 4 ? 14 : 7)); }
+    for (int k = 0; k < 11; ++k) { kSecX[k] = (float)kRcCard[k].left; kSecY[k] = (float)(kRcCard[k].top + 7); }
     {
         const int gx0 = (int)kSecX[0], gy0 = (int)kSecY[0];
         kGainCx = gx0 + 52; kGainCy = gy0 + 46;
@@ -2214,24 +2215,24 @@ static void Layout(float lw, float lh)
         kRcEqTog = { kRcCard[1].right - 108, ey0 + 32, kRcCard[1].right - 42, ey0 + 60 };
         const int rx0 = (int)kSecX[2], ry0 = (int)kSecY[2];
         kRevCx = rx0 + 52; kRevCy = ry0 + 46;
-        kRcRevTog = { rx0 + 200, ry0 + 32, rx0 + 266, ry0 + 60 };
+        kRcRevTog = { kRcCard[2].right - 108, ry0 + 32, kRcCard[2].right - 42, ry0 + 60 };
         kRcRevHk  = { rx0 + 272, ry0 + 32, rx0 + 348, ry0 + 60 };
         const int dx0 = (int)kSecX[3], dy0 = (int)kSecY[3];
         kDelCx = dx0 + 52; kDelCy = dy0 + 46;
-        kRcDelTog = { dx0 + 200, dy0 + 32, dx0 + 266, dy0 + 60 };
+        kRcDelTog = { kRcCard[3].right - 108, dy0 + 32, kRcCard[3].right - 42, dy0 + 60 };
         kRcDelHk  = { dx0 + 272, dy0 + 32, dx0 + 348, dy0 + 60 };
         const int tx0 = (int)kSecX[4], ty0 = (int)kSecY[4];
         kPitCx = tx0 + 52; kPitCy = ty0 + 46;
-        kRcPitTog  = { tx0 + 272, ty0 + 22, tx0 + 348, ty0 + 50 };
+        kRcPitTog  = { kRcCard[4].right - 108, ty0 + 32, kRcCard[4].right - 42, ty0 + 60 };
         kRcPitLoHk = { tx0 + 152, ty0 + 74, tx0 + 228, ty0 + 100 };
         kRcPitHiHk = { tx0 + 152, ty0 + 104, tx0 + 228, ty0 + 130 };
         const int mx0 = (int)kSecX[9], my0 = (int)kSecY[9];
         kMegCx = mx0 + 52; kMegCy = my0 + 46;
-        kRcMegTog = { mx0 + 200, my0 + 32, mx0 + 266, my0 + 60 };
+        kRcMegTog = { kRcCard[9].right - 108, my0 + 32, kRcCard[9].right - 42, my0 + 60 };
         kRcMegHk  = { mx0 + 272, my0 + 32, mx0 + 348, my0 + 60 };
         const int vx0 = (int)kSecX[10], vy0 = (int)kSecY[10];
         kVibCx = vx0 + 52; kVibCy = vy0 + 46;
-        kRcVibTog = { vx0 + 200, vy0 + 32, vx0 + 266, vy0 + 60 };
+        kRcVibTog = { kRcCard[10].right - 108, vy0 + 32, kRcCard[10].right - 42, vy0 + 60 };
         kRcVibHk  = { vx0 + 272, vy0 + 32, vx0 + 348, vy0 + 60 };
         const int sx0 = (int)kSecX[5], sy0 = (int)kSecY[5];
         kDesCx = sx0 + 52; kDesCy = sy0 + 46;
@@ -2248,7 +2249,7 @@ static void Layout(float lw, float lh)
         {   // numéro d'ordre : juste SOUS le bouton « Actif / Inactif » de chaque carte (même largeur)
             const RECT* tg[11] = { &kRcGainTog, &kRcEqTog, &kRcRevTog, &kRcDelTog, &kRcPitTog, &kRcDesTog, &kRcCompTog, &kRcNgTog, &kRcNsTog, &kRcMegTog, &kRcVibTog };
             for (int k = 0; k < 11; ++k) {
-                const int gap = (k == 4) ? 2 : 6;   // la carte du Pitch est plus serrée
+                const int gap = 6;
                 kRcOrd[k] = { tg[k]->left, tg[k]->bottom + gap, tg[k]->right, tg[k]->bottom + gap + 18 };
             }
         }
@@ -2279,12 +2280,19 @@ static void Layout(float lw, float lh)
             P(kRcDTog, cCr - 28 - 68, kTop + 22, cCr - 28, kTop + 56);   // interrupteur en haut à droite de la carte (même taille que celui de l'égaliseur)
             P(kRcDDef, cCl + 16, kTop + ch - 66, cCr - 16, kTop + ch - 16);
         }
-        if (g_detail == 6 || g_detail == 7 || g_detail == 8) {   // Compresseur / Noise Gate / Suppression du bruit : comme le De-esser (grande carte, réglages côte à côte, puis les graphiques)
-            const int top = kTop, cb = kTop + 236, np = g_detail == 8 ? 3 : 5, cw = (cCr - 24 - 56) / np;
+        if (g_detail >= 2 && g_detail != 5) {   // tous les autres plugins : comme le De-esser (grande carte, réglages côte à côte, puis les graphiques éventuels)
+            int np = 0; DetailPars(g_detail, &np);
+            if (np < 1) np = 1;
+            const int top = kTop, cb = kTop + 236, cw = (cCr - 24 - 56) / np;
             P(kRcCard[g_detail], 24, top, cCr, cb);
             for (int i = 0; i < np; ++i) P(kRcPar[i], 24 + 28 + i * cw, top + 60, 24 + 28 + (i + 1) * cw, cb);
             P(kRcDTog, cCr - 28 - 68, top + 28, cCr - 28, top + 62);
-            P(kRcDDef, cCr - 28 - 68 - 16 - 210, top + 24, cCr - 28 - 68 - 16, top + 66);   // « Valeurs par défaut » dans l'en-tête
+            {   // « Raccourci » : à gauche de l'interrupteur
+                const int nhk = DetailHkCount(g_detail), hr = cCr - 28 - 68 - 16, bw = 250, bt = top + 24, bb = top + 66;
+                if (nhk >= 2) { P(kRcDHk1, hr - bw, bt, hr, bb); P(kRcDHk0, hr - bw - 12 - bw, bt, hr - bw - 12, bb); }
+                else if (nhk == 1) P(kRcDHk0, hr - bw, bt, hr, bb);
+            }
+            P(kRcDDef, cCr - 300, cb + 14 + 320 + 14, cCr, cb + 14 + 320 + 64);   // « Valeurs par défaut » : même place que dans le De-esser
         }
         if (g_detail == 5) {   // De-esser : une grande carte (logo, titre, interrupteur ; 3 réglages côte à côte), puis le graphique pleine largeur, puis « Valeurs par défaut »
             const int top = kTop, cb = kTop + 236, cw = (cCr - 24 - 56) / 3;
@@ -4002,17 +4010,15 @@ static void DrawResetIcon(Graphics& gg, Pen& p, float cx, float cy)
 }
 
 // Bouton « Valeurs par défaut » (vue « paramètres ») : icône + texte, comme « Réinitialiser » de l'égaliseur
-static void DrawDefBtn(Graphics& g)
+static void DrawDefBtn(Graphics& g, const wchar_t* lab)
 {
     const RECT& r = kRcDDef;
     DrawBtn(g, B_DDEF, L"", 0);
     const Color tc = IsEnabled(B_DDEF) ? cText : Color(120, 255, 255, 255);
-    const wchar_t* lab = TR(L"Valeurs par défaut");
-    const float tw = TextW(g, lab, 14, true), total = 20.0f + 9.0f + tw;
-    const float x0 = (float)(r.left + r.right) * 0.5f - total * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
+    const float tw = TextW(g, lab, 14, true), cx = (float)(r.left + r.right) * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
     Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
-    DrawResetIcon(g, p, x0 + 10.0f, cy);
-    Txt(g, lab, 14, true, tc, RectF(x0 + 29.0f, (REAL)r.top, tw + 14.0f, (REAL)(r.bottom - r.top)));
+    DrawResetIcon(g, p, cx - tw * 0.5f - 22.0f, cy);   // logo juste avant le texte ; le texte, lui, est centré dans le bouton
+    Txt(g, lab, 14, true, tc, RF(r), StringAlignmentCenter);
 }
 
 // Interrupteur commun (De-esser, Égaliseur, Gain) : piste violette + rond jaune quand c'est actif
@@ -4059,12 +4065,14 @@ static void DrawParamsPanel(Graphics& g, int k)
     const RectF rc = RF(kRcCard[k]);
     FillRound(g, rc, 22, Color(40, 255, 255, 255));
     if (k == 5) DrawDesLogoAt(g, rc.X + 58.0f, rc.Y + 45.0f, 1.7f, on);
-    else {   // logos du Compresseur / Noise Gate : les mêmes que sur les cartes, agrandis
-        int* px = k == 6 ? &kCompCx : k == 7 ? &kNgCx : &kNsCx; int* py = k == 6 ? &kCompCy : k == 7 ? &kNgCy : &kNsCy;
+    else {   // logo de la carte (le même que dans la vue d'ensemble), agrandi
+        int* cxp[11] = { &kGainCx, &kEqCx, &kRevCx, &kDelCx, &kPitCx, &kDesCx, &kCompCx, &kNgCx, &kNsCx, &kMegCx, &kVibCx };
+        int* cyp[11] = { &kGainCy, &kEqCy, &kRevCy, &kDelCy, &kPitCy, &kDesCy, &kCompCy, &kNgCy, &kNsCy, &kMegCy, &kVibCy };
+        int* px = cxp[k]; int* py = cyp[k];
         const int sx = *px, sy = *py; *px = 0; *py = 0;
         GraphicsState ls = g.Save();
         g.TranslateTransform(rc.X + 58.0f, rc.Y + 45.0f); g.ScaleTransform(1.5f, 1.5f);
-        if (k == 6) DrawCompButton(g); else if (k == 7) DrawNgButton(g); else DrawNsButton(g);
+        kIconFn[k](g);
         g.Restore(ls); *px = sx; *py = sy;
     }
     Txt(g, TR(kCardTitle[k]), 24, true, cText, RectF(rc.X + 112.0f, rc.Y + 22.0f, 420.0f, 46.0f), StringAlignmentNear, StringAlignmentCenter);
@@ -4074,22 +4082,23 @@ static void DrawParamsPanel(Graphics& g, int k)
         const RECT& c = kRcPar[i];
         const ParDesc& d = pd[i];
         const bool hot = g_hot == B_SLIDER + i || g_dragSl == i;
+        const bool lit = on && !(k == 4 && (int)(g_sh->slots[slot].params[2] + 0.5f) != i);   // Pitch : un seul des deux réglages est appliqué
         const float v = ParVal(k, d);
         const float cw = (float)(c.right - c.left), cx = (float)(c.left + c.right) * 0.5f;
         if (i > 0) { Pen dv(Color(46, 255, 255, 255), 1.0f); g.DrawLine(&dv, (float)c.left, (float)c.top + 30.0f, (float)c.left, (float)c.bottom - 22.0f); }   // séparation entre les réglages
-        Txt(g, TR(d.label), 16, false, on ? cText : Color(190, 255, 255, 255), RectF((REAL)c.left, (REAL)c.top + 36.0f, cw, 26.0f), StringAlignmentCenter);
+        Txt(g, TR(d.label), 16, false, lit ? cText : Color(190, 255, 255, 255), RectF((REAL)c.left, (REAL)c.top + 36.0f, cw, 26.0f), StringAlignmentCenter);
         wchar_t num[32], unit[24];
         FmtParts(d.fmt, v, num, unit);
         const float wn = TextW(g, num, 28, true), wu = unit[0] ? TextW(g, unit, 14, true) : 0.0f;
         const float tot = wn + (unit[0] ? 6.0f + wu : 0.0f), xs = cx - tot * 0.5f;
-        Txt(g, num, 28, true, on ? cText : Color(200, 255, 255, 255), RectF(xs - 4.0f, (REAL)c.top + 72.0f, wn + 14.0f, 40.0f));
-        if (unit[0]) Txt(g, unit, 14, true, Color(200, 255, 255, 255), RectF(xs + wn + 6.0f, (REAL)c.top + 88.0f, wu + 12.0f, 24.0f));
+        Txt(g, num, 28, true, lit ? cText : Color(200, 255, 255, 255), RectF(xs - 4.0f, (REAL)c.top + 72.0f, wn + 40.0f, 40.0f));
+        if (unit[0]) Txt(g, unit, 14, true, Color(200, 255, 255, 255), RectF(xs + wn + 6.0f, (REAL)c.top + 88.0f, wu + 30.0f, 24.0f));
         float x0, x1; SliderRange(i, &x0, &x1);
         const float cy = (float)c.bottom - 36.0f;
         const float f = (d.mx > d.mn) ? (v - d.mn) / (d.mx - d.mn) : 0.0f;
         const float kx = x0 + (x1 - x0) * f, kr = hot ? 11.0f : 10.0f;
         FillRound(g, RectF(x0, cy - 4.0f, x1 - x0, 8.0f), 4.0f, Color(55, 255, 255, 255));
-        if (kx > x0 + 1.0f) FillRound(g, RectF(x0, cy - 4.0f, kx - x0, 8.0f), 4.0f, on ? kPlugCol[k] : Color(170, 255, 255, 255));
+        if (kx > x0 + 1.0f) FillRound(g, RectF(x0, cy - 4.0f, kx - x0, 8.0f), 4.0f, lit ? kPlugCol[k] : Color(170, 255, 255, 255));
         SolidBrush sh(Color(60, 0, 0, 0)), kb(Color(255, 255, 255, 255));
         g.FillEllipse(&sh, kx - kr, cy - kr + 2.0f, kr * 2, kr * 2);
         g.FillEllipse(&kb, kx - kr, cy - kr, kr * 2, kr * 2);
@@ -4166,13 +4175,9 @@ static void DrawDetail(Graphics& g)
     const int slot = *BuiltinSlotVar(k);
     const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
     int n = 0; const ParDesc* d = DetailPars(k, &n);
-    if (k == 5 || k == 6 || k == 7 || k == 8) DrawParamsPanel(g, k);   // De-esser, Compresseur, Noise Gate : une grande carte (logo, titre, interrupteur, réglages côte à côte)
-    else if (k == 0) DrawGainPanel(g);   // Gain : grande carte (logo, titre, valeur, curseur) + carte à droite (valeur, interrupteur, valeurs par défaut)
-    else {
-        if (k != 1) DrawCard(g, k);   // égaliseur : plus de carte résumé à droite
-        for (int i = 0; i < n; ++i) DrawParCard(g, k, i, d[i]);
-        if (k != 1) DrawBtn(g, B_DTOG, on ? TR(L"Désactiver") : TR(L"Activer"), on ? 2 : 1);   // égaliseur : l'activation est sur la pastille de l'en-tête
-    }
+    if (k == 0) DrawGainPanel(g);        // Gain : grande carte (logo, titre, valeur, curseur) + carte à droite (valeur, interrupteur, valeur par défaut)
+    else if (k != 1) DrawParamsPanel(g, k);   // tous les autres plugins : une grande carte (logo, titre, interrupteur, raccourci, réglages côte à côte)
+    (void)on; (void)d;                   // l'égaliseur a son propre panneau
     for (int h = 0; h < 2; ++h) {
         const int hk = DetailHk(k, h);
         if (hk < 0) continue;
@@ -4181,7 +4186,7 @@ static void DrawDetail(Graphics& g)
         t += L" : " + HotkeyText(g_hk[hk].mods, g_hk[hk].vk);
         DrawBtn(g, h == 0 ? B_DHK0 : B_DHK1, t.c_str(), 0);
     }
-    if (n > 0) DrawDefBtn(g);   // « Valeurs par défaut » avec l'icône « Réinitialiser »
+    if (n > 0) DrawDefBtn(g, k == 0 ? TR(L"Valeur par défaut") : TR(L"Valeurs par défaut"));   // avec l'icône « Réinitialiser » (le Gain n'a qu'une valeur)
     if (k == 6) DrawCompGraphs(g);        // Compresseur : courbe + réponse dans le temps
     else if (k == 7) DrawGateGraphs(g);   // Noise Gate : courbe + réponse dans le temps
     else if (k == 5) DrawDesGraph(g);     // De-esser : spectre de la voix avant / après
