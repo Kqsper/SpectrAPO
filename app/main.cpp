@@ -13,6 +13,7 @@
 #include "../common/SbPitch.h"
 #include "../common/SoundboardShared.h"   // soundboard : sons décodés partagés avec l'APO (sounds.bin)
 #include "SpectrAPOVersion.h"            // SPECTRAPO_VERSION (généré par CMake)
+#include "Logos.h"                       // logos PNG intégrés : titre « SpectrAPO » (en-tête) et onde (barre d'onglets)
 #include <initguid.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -1854,7 +1855,7 @@ static const int kBaseH = 786;          // hauteur du contenu sans la soundboard
 static const int kClientW = 1176, kClientH = 1016 + kMixShift;   // + la carte Soundboard sous les plugins ajoutés
 static const int kShiftY = 72;          // hauteur de l'en-tête : le contenu est décalé vers le bas, l'en-tête a des coordonnées y négatives      // 2 colonnes « Traitement de la voix » + 1 colonne « Effets » à droite
 static const int kClientWEq = kClientW;      // le panneau de l'égaliseur est maintenant la vue « paramètres » de sa carte : plus d'élargissement           // largeur du contenu quand l'égaliseur est ouvert (panneau à droite)
-static const int kEqOx = 0, kEqT = 78;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
+static const int kEqOx = 0, kEqT = 3;       // panneau de l'égaliseur : à gauche, sous le bloc micro                 // décalage horizontal du panneau de l'égaliseur et position de son haut
 static ULONG_PTR g_gdipToken;
 
 // Positions des éléments : recalculées par Layout() à chaque changement de taille de fenêtre.
@@ -1863,6 +1864,8 @@ static RECT kRcMic, kRcRefresh, kRcInstall, kRcUninst, kRcGainTog,
             kRcList, kRcAdd, kRcOpen, kRcToggle, kRcRemove, kRcStatus,
             kRcEqTog, kRcEqInfo, kRcAuto, kRcEqReset, kRcEqForget, kRcEqVox, kRcEqProf, kRcEqStr, kRcGraph, kRcSliders,
             kRcPreset, kRcPresetSave, kRcPresetDel, kRcEqCurve, kRcRevTog, kRcRevHk, kRcDelTog, kRcDelHk, kRcPitTog, kRcPitLoHk, kRcPitHiHk, kRcDesTog, kRcCompTog, kRcNgTog, kRcNsTog, kRcListen;
+static RECT kRcEqPanel;                                   // grande carte du panneau de l'égaliseur (vue « paramètres »)
+static int  kEqHdrY, kEqDivY1, kEqDivY2, kEqRow2Y, kEqBarY, kEqVDiv1 = -1, kEqVDiv2 = -1;   // repères de mise en page du panneau
 static RECT kRcOrdBtn;                                    // bouton « Ordre d'application »
 static bool  g_ordOpen = false;                           // panneau « Ordre d'application » déplié
 static int   g_ordFrom = -1, g_ordTo = -1;                // glisser-déposer : position d'origine / position visée (-1 = pas de glissement)
@@ -1904,18 +1907,14 @@ static void ToLogical(int px, int py, int* x, int* y);
 static RECT kRcSbRec;                                      // bouton « Enregistrer » sous la carte Soundboard
 static RECT kRcSb;                                         // carte Soundboard (placée par Layout)
 static int  g_dragSb = -1;                                 // curseur de volume en cours de glissement (case)
-static const int kSbRowH = 40, kSbCellW = 1104, kSbCellH = 34;
-// Seules les cases utiles sont affichées, une par ligne : les sons importés, puis UNE seule case « Importer un son »
-// (la première case libre, tant qu'il reste de la place). Renvoie la ligne d'affichage de la case s, ou -1 si elle est masquée.
+static const int kSbRowH = 44, kSbCellW = 1104, kSbCellH = 44, kSbHdrH = 64;   // kSbHdrH : en-tête de la carte (logo + titre + « Importer un son »)
+// Seules les cases utiles sont affichées, une par ligne (les sons importés). L'import se fait avec le bouton « Importer un son » de l'en-tête.
+// Renvoie la ligne d'affichage de la case s, ou -1 si elle est masquée (case vide).
 static int SbVisPos(int s)
 {
     int pos = 0;
     for (int i = 0; i < SB_MAX_SOUNDS; ++i) {
         if (g_sbe[i].used) { if (i == s) return pos; ++pos; }
-    }
-    if (!g_sbe[s].used) {
-        for (int i = 0; i < s; ++i) if (!g_sbe[i].used) return -1;   // ce n'est pas la première case libre
-        return pos;
     }
     return -1;
 }
@@ -1923,28 +1922,35 @@ static int SbVisCount()
 {
     int n = 0;
     for (int i = 0; i < SB_MAX_SOUNDS; ++i) if (g_sbe[i].used) ++n;
-    return n < SB_MAX_SOUNDS ? n + 1 : n;
+    return n;
 }
-static int SbCardH() { return SbVisCount() * kSbRowH + 16; }   // la carte Soundboard s'adapte au nombre de sons
+static int SbFreeSlot()   // première case libre (pour « Importer un son »), -1 s'il n'en reste plus
+{
+    for (int i = 0; i < SB_MAX_SOUNDS; ++i) if (!g_sbe[i].used) return i;
+    return -1;
+}
+static int SbCardH() { return kSbHdrH + 8 + std::max(SbVisCount(), 1) * kSbRowH + 12; }   // la carte Soundboard s'adapte au nombre de sons
 static RECT SbCell(int s)
 {
     int p = SbVisPos(s); if (p < 0) p = 0;
     RECT r;
-    r.left = kRcSb.left + 12; r.top = kRcSb.top + 8 + p * kSbRowH;
+    r.left = kRcSb.left + 12; r.top = kRcSb.top + kSbHdrH + 4 + p * kSbRowH;
     r.right = r.left + kSbCellW; r.bottom = r.top + kSbCellH;
     return r;
 }
-static RECT SbPlayR(const RECT& c)   { RECT r = { c.left + 6,   c.top + 3, c.left + 34,  c.top + 31 }; return r; }
+static RECT SbImportR() { RECT r = { kRcSb.right - 20 - 176, kRcSb.top + 14, kRcSb.right - 20, kRcSb.top + 50 }; return r; }   // bouton « Importer un son » (en-tête, à droite)
+static RECT SbPlayR(const RECT& c)   { RECT r = { c.left + 8,   c.top + 6, c.left + 40,  c.top + 38 }; return r; }
 static RECT SbSliderR(const RECT& c) { RECT r = { c.left + 430, c.top,     c.left + 766, c.bottom };   return r; }   // zone de clic du curseur
-static RECT SbHkR(const RECT& c)     { RECT r = { c.right - 144, c.top + 3, c.right - 56, c.top + 31 }; return r; }
-static RECT SbPitR(const RECT& c)    { RECT r = { c.right - 224, c.top + 3, c.right - 192, c.top + 31 }; return r; }   // bouton Pitch (à gauche du Vibrato)
-static RECT SbVibR(const RECT& c)    { RECT r = { c.right - 184, c.top + 3, c.right - 152, c.top + 31 }; return r; }   // bouton Vibrato (à gauche du raccourci)
-static RECT SbDelR(const RECT& c)    { RECT r = { c.right - 48, c.top + 3, c.right - 6, c.top + 31 }; return r; }
+static RECT SbHkR(const RECT& c)     { RECT r = { c.right - 144, c.top + 8, c.right - 56, c.top + 36 }; return r; }
+static RECT SbPitR(const RECT& c)    { RECT r = { c.right - 224, c.top + 8, c.right - 192, c.top + 36 }; return r; }   // bouton Pitch (à gauche du Vibrato)
+static RECT SbVibR(const RECT& c)    { RECT r = { c.right - 184, c.top + 8, c.right - 152, c.top + 36 }; return r; }   // bouton Vibrato (à gauche du raccourci)
+static RECT SbDelR(const RECT& c)    { RECT r = { c.right - 48, c.top + 8, c.right - 6, c.top + 36 }; return r; }
 static const int kSbTrackX0 = 440, kSbTrackW = 320;        // course du curseur, relative à la case
 static const int B_SBREC = B_SB + 8 * SB_MAX_SOUNDS;     // bouton « Enregistrer » (hors des cases)
 static int SbHit(int x, int y)
 {
     if (PtIn(kRcSbRec, x, y)) return B_SBREC;
+    { const int fs = SbFreeSlot(); if (fs >= 0 && PtIn(SbImportR(), x, y)) return B_SB + fs * 8 + 4; }   // « Importer un son »
     for (int s = 0; s < SB_MAX_SOUNDS; ++s) {
         if (SbVisPos(s) < 0) continue;
         const RECT c = SbCell(s);
@@ -2070,7 +2076,7 @@ static const ParDesc kParGain[] = { { 0, L"Gain", -20.0f, 20.0f, 0.5f, 0.0f, F_D
 static const ParDesc kParRev[]  = { { 0, L"Mix", 0, 100, 1, 35, F_PCT }, { 1, L"Taille", 0, 100, 1, 50, F_PCT }, { 2, L"Amortissement", 0, 100, 1, 10, F_PCT }, { 3, L"Pré-délai", 0, 100, 1, 0, F_MS } };
 static const ParDesc kParDel[]  = { { 0, L"Mix", 0, 100, 1, 25, F_PCT }, { 1, L"Temps", 20, 1000, 1, 230, F_MS }, { 2, L"Répétitions", 0, 90, 1, 35, F_PCT }, { 3, L"Amortissement", 0, 100, 1, 40, F_PCT } };
 static const ParDesc kParPit[]  = { { 0, L"Voix grave", 0, 100, 1, 50, F_STLOW }, { 1, L"Voix aiguë", 0, 100, 1, 50, F_STHIGH } };
-static const ParDesc kParDes[]  = { { 0, L"Seuil", -70, -10, 1, -40, F_DB }, { 1, L"Fréquence de coupure", 4000, 10000, 100, 5000, F_KHZ }, { 2, L"Réduction max", 0, 24, 1, 16, F_DB } };
+static const ParDesc kParDes[]  = { { 0, L"Seuil", -70, -10, 1, -40, F_DB }, { 1, L"Fréquence de coupure", 4000, 10000, 100, 5300, F_KHZ }, { 2, L"Réduction max", 0, 12, 1, 12, F_DB } };   // 100 % du curseur = 12 dB
 static const ParDesc kParComp[] = { { 0, L"Seuil", COMP_THR_MIN, COMP_THR_MAX, 1, COMP_DEF_THR, F_DB }, { 1, L"Ratio", COMP_RATIO_MIN, COMP_RATIO_MAX, 0.5f, COMP_DEF_RATIO, F_RATIO },
                                     { 2, L"Attaque", COMP_ATT_MIN, COMP_ATT_MAX, 1, COMP_DEF_ATT, F_MS }, { 3, L"Relâchement", COMP_REL_MIN, COMP_REL_MAX, 5, COMP_DEF_REL, F_MS },
                                     { 4, L"Gain de sortie", COMP_MK_MIN, COMP_MK_MAX, 0.5f, COMP_DEF_MK, F_PLUSDB1 } };
@@ -2155,13 +2161,11 @@ static void Layout(float lw, float lh)
     // Les boutons et les curseurs gardent leur taille et leur place ;
     // quand la fenêtre grandit, seul le graphique de l'égaliseur prend l'espace en plus (largeur et hauteur),
     // et les curseurs restent collés sous lui.
-    const int gx = g_eqOpen ? (int)std::max(0.0f, lw - (float)kClientWEq) : 0;
-    const int gy = (g_eqOpen && g_showCurve) ? (int)std::max(0.0f, lh - (float)CurBodyH()) : 0;
     auto P = [](RECT& o, int l, int t, int r, int b) { o.left = l; o.top = t; o.right = r; o.bottom = b; };
     // bloc 0 : bouton « Micro » (sous le titre) + panneau déplié par-dessus le contenu
     P(kRcSide, -kSideW + 12, -kShiftY + 8, -12, CurBodyH() - 12);   // barre d'onglets (à gauche du contenu)
     for (int t = 0; t < 4; ++t) P(kRcTab[t], kRcSide.left + 10, kRcSide.top + 96 + t * 54, kRcSide.right - 10, kRcSide.top + 96 + t * 54 + 46);
-    P(kRcMicBtn,   24, 10, 420, 46);   // choix du micro (onglet « Micro »)
+    P(kRcMicBtn,   24, 10, 576, 46);   // choix du micro (onglet « Micro »)
     P(kRcMixBtn,   24, 52, 194, 88);   // bouton « Mixeur » : juste sous « Micro », même taille
     const int mS = kMixShift;           // les panneaux déroulants s'ouvrent sous le bouton « Mixeur »
     P(kRcMicPanel, 24, 52 + mS, 788, 214 + mS);
@@ -2169,7 +2173,7 @@ static void Layout(float lw, float lh)
     P(kRcRefresh, 660, 64 + mS, 772, 106 + mS);
     // bouton de langue : tout en haut à droite du contenu (à droite du panneau de l'égaliseur quand il est ouvert)
     // en-tête (coordonnées y négatives, au-dessus du contenu) : onglet orange de la langue en haut à droite, bouton retour à gauche
-    P(kRcLang, kClientW - 170, -kShiftY, kClientW, -14);
+    P(kRcLang, kRcSide.left + 10, kRcSide.bottom - 26 - 58, kRcSide.right - 10, kRcSide.bottom - 26);   // en bas de la barre d'onglets
     P(kRcBack, 24, -64, 134, -20);
     // bloc 1 : installer / désinstaller
     P(kRcInstall, 40, 118 + mS, 400, 160 + mS);
@@ -2182,74 +2186,78 @@ static void Layout(float lw, float lh)
     const int kTop = 78 + (g_detail < 0 ? kMixShift : 0);   // vue d'ensemble : les cartes sont sous les boutons « Micro » et « Mixeur »
     const int kGap = 16, kHv = 118, kHp = 118;   // kHp : la carte du Pitch a 3 boutons, elle est plus haute
     const int cAl = 24, cAr = 384, cBl = 408, cBr = 768, cCl = 792, cCr = 1152;   // 3 colonnes de 360 px, toutes séparées par le même espace (24 px)
-    const int v0 = kTop, v1 = v0 + kHv + kGap, v2 = v1 + kHv + kGap;
+    const int cs = (g_detail < 0 && (g_tab == TAB_MIC || g_tab == TAB_FX)) ? 30 : 0;   // cartes des plugins intégrés : plus bas, pour laisser la place au bouton « Ordre d'application » sous le trait du titre
+    const int v0 = kTop + cs, v1 = v0 + kHv + kGap, v2 = v1 + kHv + kGap;
     for (int k = 0; k < 11; ++k) P(kRcCard[k], 0, 0, 0, 0);   // seules les cartes de l'onglet affiché ont une place
     if (g_tab == TAB_MIC) {   // onglet « Micro » : 3 colonnes x 2 lignes
-        P(kRcCard[0], cAl, v0, cAr, v0 + kHv);   // Gain
-        P(kRcCard[1], cBl, v0, cBr, v0 + kHv);   // Égaliseur
-        P(kRcCard[6], cCl, v0, cCr, v0 + kHv);   // Compresseur
-        P(kRcCard[5], cAl, v1, cAr, v1 + kHv);   // De-esser
-        P(kRcCard[8], cBl, v1, cBr, v1 + kHv);   // Suppression du bruit (RNNoise)
-        P(kRcCard[7], cCl, v1, cCr, v1 + kHv);   // Noise Gate
+        const int mAl = 24, mAr = 576, mBl = 600, mBr = 1152;   // 2 colonnes x 3 lignes
+        P(kRcCard[0], mAl, v0, mAr, v0 + kHv);   // Gain
+        P(kRcCard[1], mBl, v0, mBr, v0 + kHv);   // Égaliseur
+        P(kRcCard[5], mAl, v1, mAr, v1 + kHv);   // De-esser
+        P(kRcCard[8], mBl, v1, mBr, v1 + kHv);   // Suppression du bruit (RNNoise)
+        P(kRcCard[6], mAl, v2, mAr, v2 + kHv);   // Compresseur
+        P(kRcCard[7], mBl, v2, mBr, v2 + kHv);   // Noise Gate
     } else if (g_tab == TAB_FX) {   // onglet « Effets »
-        P(kRcCard[4],  cAl, v0, cAr, v0 + kHp);  // Pitch
-        P(kRcCard[3],  cBl, v0, cBr, v0 + kHv);  // Delay
-        P(kRcCard[2],  cCl, v0, cCr, v0 + kHv);  // Reverb
-        P(kRcCard[9],  cAl, v1, cAr, v1 + kHv);  // Mégaphone
-        P(kRcCard[10], cBl, v1, cBr, v1 + kHv);  // Vibrato
+        const int mAl = 24, mAr = 576, mBl = 600, mBr = 1152;   // mêmes cartes que dans l'onglet « Micro » : 2 colonnes
+        P(kRcCard[4],  mAl, v0, mAr, v0 + kHv);  // Pitch
+        P(kRcCard[3],  mBl, v0, mBr, v0 + kHv);  // Delay
+        P(kRcCard[2],  mAl, v1, mAr, v1 + kHv);  // Reverb
+        P(kRcCard[9],  mBl, v1, mBr, v1 + kHv);  // Mégaphone
+        P(kRcCard[10], mAl, v2, mAr, v2 + kHv);  // Vibrato
     }
-    for (int k = 0; k < 11; ++k) { kSecX[k] = (float)kRcCard[k].left; kSecY[k] = (float)(kRcCard[k].top + (k == 4 ? 14 : 7)); }
+    for (int k = 0; k < 11; ++k) { kSecX[k] = (float)kRcCard[k].left; kSecY[k] = (float)(kRcCard[k].top + 7); }
     {
         const int gx0 = (int)kSecX[0], gy0 = (int)kSecY[0];
         kGainCx = gx0 + 52; kGainCy = gy0 + 46;
-        kRcGainTog = { gx0 + 252, gy0 + 32, gx0 + 318, gy0 + 60 };
+        kRcGainTog = { kRcCard[0].right - 108, gy0 + 32, kRcCard[0].right - 42, gy0 + 60 };
         const int ex0 = (int)kSecX[1], ey0 = (int)kSecY[1];
         kEqCx = ex0 + 52; kEqCy = ey0 + 46;
-        kRcEqTog = { ex0 + 252, ey0 + 32, ex0 + 318, ey0 + 60 };
+        kRcEqTog = { kRcCard[1].right - 108, ey0 + 32, kRcCard[1].right - 42, ey0 + 60 };
         const int rx0 = (int)kSecX[2], ry0 = (int)kSecY[2];
         kRevCx = rx0 + 52; kRevCy = ry0 + 46;
-        kRcRevTog = { rx0 + 200, ry0 + 32, rx0 + 266, ry0 + 60 };
+        kRcRevTog = { kRcCard[2].right - 108, ry0 + 32, kRcCard[2].right - 42, ry0 + 60 };
         kRcRevHk  = { rx0 + 272, ry0 + 32, rx0 + 348, ry0 + 60 };
         const int dx0 = (int)kSecX[3], dy0 = (int)kSecY[3];
         kDelCx = dx0 + 52; kDelCy = dy0 + 46;
-        kRcDelTog = { dx0 + 200, dy0 + 32, dx0 + 266, dy0 + 60 };
+        kRcDelTog = { kRcCard[3].right - 108, dy0 + 32, kRcCard[3].right - 42, dy0 + 60 };
         kRcDelHk  = { dx0 + 272, dy0 + 32, dx0 + 348, dy0 + 60 };
         const int tx0 = (int)kSecX[4], ty0 = (int)kSecY[4];
         kPitCx = tx0 + 52; kPitCy = ty0 + 46;
-        kRcPitTog  = { tx0 + 272, ty0 + 22, tx0 + 348, ty0 + 50 };
+        kRcPitTog  = { kRcCard[4].right - 108, ty0 + 32, kRcCard[4].right - 42, ty0 + 60 };
         kRcPitLoHk = { tx0 + 152, ty0 + 74, tx0 + 228, ty0 + 100 };
         kRcPitHiHk = { tx0 + 152, ty0 + 104, tx0 + 228, ty0 + 130 };
         const int mx0 = (int)kSecX[9], my0 = (int)kSecY[9];
         kMegCx = mx0 + 52; kMegCy = my0 + 46;
-        kRcMegTog = { mx0 + 200, my0 + 32, mx0 + 266, my0 + 60 };
+        kRcMegTog = { kRcCard[9].right - 108, my0 + 32, kRcCard[9].right - 42, my0 + 60 };
         kRcMegHk  = { mx0 + 272, my0 + 32, mx0 + 348, my0 + 60 };
         const int vx0 = (int)kSecX[10], vy0 = (int)kSecY[10];
         kVibCx = vx0 + 52; kVibCy = vy0 + 46;
-        kRcVibTog = { vx0 + 200, vy0 + 32, vx0 + 266, vy0 + 60 };
+        kRcVibTog = { kRcCard[10].right - 108, vy0 + 32, kRcCard[10].right - 42, vy0 + 60 };
         kRcVibHk  = { vx0 + 272, vy0 + 32, vx0 + 348, vy0 + 60 };
         const int sx0 = (int)kSecX[5], sy0 = (int)kSecY[5];
         kDesCx = sx0 + 52; kDesCy = sy0 + 46;
-        kRcDesTog = { sx0 + 252, sy0 + 32, sx0 + 318, sy0 + 60 };
+        kRcDesTog = { kRcCard[5].right - 108, sy0 + 32, kRcCard[5].right - 42, sy0 + 60 };
         const int cx0 = (int)kSecX[6], cy0 = (int)kSecY[6];
         kCompCx = cx0 + 52; kCompCy = cy0 + 46;
-        kRcCompTog = { cx0 + 252, cy0 + 32, cx0 + 318, cy0 + 60 };
+        kRcCompTog = { kRcCard[6].right - 108, cy0 + 32, kRcCard[6].right - 42, cy0 + 60 };
         const int nx0 = (int)kSecX[7], ny0 = (int)kSecY[7];
         kNgCx = nx0 + 52; kNgCy = ny0 + 46;
-        kRcNgTog = { nx0 + 252, ny0 + 32, nx0 + 318, ny0 + 60 };
+        kRcNgTog = { kRcCard[7].right - 108, ny0 + 32, kRcCard[7].right - 42, ny0 + 60 };
         const int zx0 = (int)kSecX[8], zy0 = (int)kSecY[8];
         kNsCx = zx0 + 52; kNsCy = zy0 + 46;
-        kRcNsTog = { zx0 + 252, zy0 + 32, zx0 + 318, zy0 + 60 };
+        kRcNsTog = { kRcCard[8].right - 108, zy0 + 32, kRcCard[8].right - 42, zy0 + 60 };
         {   // numéro d'ordre : juste SOUS le bouton « Actif / Inactif » de chaque carte (même largeur)
             const RECT* tg[11] = { &kRcGainTog, &kRcEqTog, &kRcRevTog, &kRcDelTog, &kRcPitTog, &kRcDesTog, &kRcCompTog, &kRcNgTog, &kRcNsTog, &kRcMegTog, &kRcVibTog };
             for (int k = 0; k < 11; ++k) {
-                const int gap = (k == 4) ? 2 : 6;   // la carte du Pitch est plus serrée
+                const int gap = 6;
                 kRcOrd[k] = { tg[k]->left, tg[k]->bottom + gap, tg[k]->right, tg[k]->bottom + gap + 18 };
             }
         }
-        P(kRcOrdBtn, cCr - 220, kTop - 28, cCr, kTop - 4);   // à droite du titre « TRAITEMENT DE LA VOIX »
+        P(kRcOrdBtn, cCr - 220, kTop - 4, cCr, kTop + 20);   // même bouton dans « Micro » et « Effets » : sous le trait du titre de la section (trait à kTop - 12)
     }
     // Vue « paramètres » : la carte ouverte devient la carte résumé de la colonne de droite ; les autres cartes disparaissent
     if (g_detail >= 0) P(kRcCard[g_detail], cCl, kTop, cCr, kTop + kHv);
+    if (g_detail == 1) P(kRcCard[1], 0, 0, 0, 0);   // égaliseur : pas de carte résumé à droite
     {   // les logos (sans rond) sont en bas à droite de leur carte
         int* icx[11] = { &kGainCx, &kEqCx, &kRevCx, &kDelCx, &kPitCx, &kDesCx, &kCompCx, &kNgCx, &kNsCx, &kMegCx, &kVibCx };
         int* icy[11] = { &kGainCy, &kEqCy, &kRevCy, &kDelCy, &kPitCy, &kDesCy, &kCompCy, &kNgCy, &kNsCy, &kMegCy, &kVibCy };
@@ -2259,50 +2267,111 @@ static void Layout(float lw, float lh)
         for (int i = 0; i < 8; ++i) P(kRcPar[i], 24, kTop + i * 110, 756, kTop + i * 110 + 96);
         int by = kTop + kHv + 16;
         P(kRcDTog, cCl, by, cCr, by + 50); by += 62;
+        if (g_detail == 1) P(kRcDTog, 0, 0, 0, 0);   // égaliseur : pas de bouton Désactiver à droite
         P(kRcDOrd, 0, 0, 0, 0);   // bouton « Ordre N » supprimé de la vue paramètres
         const int nhk = DetailHkCount(g_detail);
         P(kRcDHk0, cCl, by, cCr, by + 50); if (nhk >= 1) by += 62;
         P(kRcDHk1, cCl, by, cCr, by + 50); if (nhk >= 2) by += 62;
         P(kRcDDef, cCl, by, cCr, by + 50);
+        if (g_detail == 0) {   // Gain : grande carte à gauche (le curseur est dans sa moitié basse), carte à droite (valeur, interrupteur, valeurs par défaut)
+            const int ch = 320;
+            P(kRcCard[0], cCl, kTop, cCr, kTop + ch);
+            P(kRcPar[0], 24, kTop + 190, 756, kTop + 296);
+            P(kRcDTog, cCr - 28 - 68, kTop + 22, cCr - 28, kTop + 56);   // interrupteur en haut à droite de la carte (même taille que celui de l'égaliseur)
+            P(kRcDDef, cCl + 16, kTop + ch - 66, cCr - 16, kTop + ch - 16);
+        }
+        if (g_detail >= 2 && g_detail != 5) {   // tous les autres plugins : comme le De-esser (grande carte, réglages côte à côte, puis les graphiques éventuels)
+            int np = 0; DetailPars(g_detail, &np);
+            if (np < 1) np = 1;
+            const int top = kTop, cb = kTop + 236, cw = (cCr - 24 - 56) / np;
+            P(kRcCard[g_detail], 24, top, cCr, cb);
+            for (int i = 0; i < np; ++i) P(kRcPar[i], 24 + 28 + i * cw, top + 60, 24 + 28 + (i + 1) * cw, cb);
+            P(kRcDTog, cCr - 28 - 68, top + 28, cCr - 28, top + 62);
+            {   // « Raccourci » : à gauche de l'interrupteur
+                const int nhk = DetailHkCount(g_detail), hr = cCr - 28 - 68 - 16, bw = 250, bt = top + 24, bb = top + 66;
+                if (nhk >= 2) { P(kRcDHk1, hr - bw, bt, hr, bb); P(kRcDHk0, hr - bw - 12 - bw, bt, hr - bw - 12, bb); }
+                else if (nhk == 1) P(kRcDHk0, hr - bw, bt, hr, bb);
+            }
+            {   // « Valeurs par défaut » : à 14 px sous les graphiques (comme dans le De-esser), ou à 14 px sous la carte s'il n'y a pas de graphique
+                const int dy = (g_detail == 6 || g_detail == 7) ? cb + 14 + 320 + 14 : cb + 14;
+                P(kRcDDef, cCr - 300, dy, cCr, dy + 50);
+            }
+        }
+        if (g_detail == 5) {   // De-esser : une grande carte (logo, titre, interrupteur ; 3 réglages côte à côte), puis le graphique pleine largeur, puis « Valeurs par défaut »
+            const int top = kTop, cb = kTop + 236, cw = (cCr - 24 - 56) / 3;
+            P(kRcCard[5], 24, top, cCr, cb);
+            for (int i = 0; i < 3; ++i) P(kRcPar[i], 24 + 28 + i * cw, top + 60, 24 + 28 + (i + 1) * cw, cb);
+            P(kRcDTog, cCr - 28 - 68, top + 28, cCr - 28, top + 62);   // interrupteur de l'en-tête (même taille que celui de l'égaliseur)
+            const int gy = cb + 14, gb = gy + 320;                       // graphique : gy .. gb
+            P(kRcDDef, cCr - 300, gb + 14, cCr, gb + 64);
+        }
     }
     P(kRcStatus,  24, 514, 384, 586);
-    // panneau de l'égaliseur : à DROITE des plugins (haut de la fenêtre) ; le graphique prend l'espace en plus
-    const int ox = kEqOx, T = kEqT;
-    P(kRcEqVox,  24+ox,  T,      140+ox, T+32);    // voix de référence (Moyenne / Homme / Femme)
-    P(kRcEqProf, 148+ox, T,      400+ox, T+32);    // micro cible
-    P(kRcEqStr,  408+ox, T,      756+ox, T+32);    // force de l'Auto-EQ
-    P(kRcEqInfo, 24+ox,  T+40,   384+ox, T+72);
-    P(kRcAuto,   390+ox, T+40,   510+ox, T+72);
-    P(kRcEqReset,518+ox, T+40,   628+ox, T+72);
-    P(kRcEqForget,636+ox,T+40,   756+ox, T+72);
-    // ligne des presets + bouton « courbe »
-    P(kRcPreset,     24+ox,  T+80, 330+ox, T+112);
-    P(kRcPresetSave, 338+ox, T+80, 448+ox, T+112);
-    P(kRcPresetDel,  456+ox, T+80, 566+ox, T+112);
-    P(kRcEqCurve,    574+ox, T+80, 756+ox, T+112);
-    P(kRcGraph, 24+ox, T+120, 756+ox, T+370);
-    kRcGraph.right += gx; kRcGraph.bottom += gy;
-    const int sTop = T + (g_showCurve ? 378 : 120);   // courbe masquée : les curseurs remontent
-    P(kRcSliders, 24+ox, sTop, 756+ox, sTop + 186);
-    if (g_showCurve) { kRcSliders.top += gy; kRcSliders.bottom += gy; }
-    kSlTop = kRcSliders.top + 38;
-    kSlBot = kSlTop + 104;
-    kSlX0 = (float)kRcSliders.left + 10.0f;
-    kSlPitch = (float)(kRcSliders.right - kRcSliders.left - 20) / (float)EQ_BANDS;
+    // panneau de l'égaliseur (vue « paramètres ») : une grande carte, comme sur le modèle fourni
+    //   en-tête (logo, titre, pastille Activé) / ligne « Afficher la courbe » + Correction automatique /
+    //   [courbe affichée : profils + Correction automatique, puis la courbe] / presets / curseurs / Réinitialiser + Enregistrer
+    {
+        const int ox = kEqOx, T = kEqT;
+        const int PL = 24 + ox, PR = kClientW - 24 + ox, IL = PL + 16, IR = PR - 16;   // carte et marges intérieures
+        P(kRcEqVox, 0, 0, 0, 0); P(kRcEqProf, 0, 0, 0, 0); P(kRcEqStr, 0, 0, 0, 0); P(kRcEqInfo, 0, 0, 0, 0);
+        P(kRcAuto, 0, 0, 0, 0); P(kRcEqForget, 0, 0, 0, 0); P(kRcGraph, 0, 0, 0, 0);
+        kEqVDiv1 = kEqVDiv2 = -1;
+        kEqHdrY = T + 10;
+        if (g_eqOpen) P(kRcEqTog, IR - 68, kEqHdrY + 3, IR, kEqHdrY + 37);   // pastille « Activé » (clic = active / désactive l'égaliseur)
+        kEqDivY1 = T + 56;
+        const int r2 = T + 62;
+        kEqRow2Y = r2;
+        P(kRcEqCurve, IL, r2 + 7, IL + 230, r2 + 51);
+        if (!g_showCurve) {   // courbe masquée : rien à droite du bouton (ni Correction automatique, ni Auto-EQ, ni Force)
+        } else {              // courbe affichée : « S'écouter », infos sur la voix + « Oublier voix » à droite du bouton
+            P(kRcListen, IL + 246, r2 + 7, IL + 246 + 220, r2 + 51);
+            P(kRcEqInfo, IL + 246 + 220 + 16, r2 + 7, IR - 132, r2 + 51);
+            P(kRcEqForget, IR - 124, r2 + 7, IR, r2 + 51);
+        }
+        kEqDivY2 = r2 + 64;
+        int cur = kEqDivY2 + 8;
+        if (g_showCurve) {    // barre « Profil vocal / Profil micro / Correction automatique », puis la courbe (centrée, au-dessus des presets)
+            kEqBarY = cur;
+            P(kRcEqVox,  IL,       cur + 20, IL + 150, cur + 54);
+            P(kRcEqProf, IL + 158, cur + 20, IL + 360, cur + 54);
+            kEqVDiv2 = IL + 372;
+            const int ax = IL + 388;
+            P(kRcAuto,  ax,       cur + 20, ax + 96, cur + 54);
+            P(kRcEqStr, ax + 108, cur + 20, IR,      cur + 54);
+            cur += 62;
+            P(kRcGraph, IL, cur, IR, cur + 196);
+            cur += 196 + 10;
+        }
+        P(kRcPreset,    IR - 48 - 170, cur, IR - 48, cur + 34);   // liste des presets (à droite)
+        P(kRcPresetDel, IR - 40,       cur, IR,      cur + 34);   // corbeille : supprime le preset
+        cur += 34 + 8;
+        P(kRcSliders, IL, cur, IR, cur + 186);
+        kSlTop = kRcSliders.top + 38;
+        kSlBot = kSlTop + 104;
+        kSlX0 = (float)kRcSliders.left + 10.0f;
+        kSlPitch = (float)(kRcSliders.right - kRcSliders.left - 20) / (float)EQ_BANDS;
+        cur += 186 + 10;
+        P(kRcEqReset,    IL,       cur, IL + 346, cur + 40);
+        P(kRcPresetSave, IL + 354, cur, IR,       cur + 40);
+        P(kRcEqPanel, PL, T, PR, cur + 40 + 14);
+    }
     // bloc 5 (tout en bas) : plugins ajoutés (.dll), sur toute la largeur
-    const int listTop = v1 + kHv + 40;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
+    const int listTop = (g_tab == TAB_MIC ? v2 : v1) + kHv + 60;   // la liste est toujours sous les plugins intégrés (l'égaliseur est à droite)
     {   // la liste ne prend que la place nécessaire (réduite par le bas) ; si la fenêtre est agrandie, elle suit et affiche plus de lignes
         const int avail = std::max(1, ((int)lh - (listTop + 10 + 34 + 24)) / kRowH), cnt = (int)g_manual.size();   // la liste remplit la place restante de l'onglet
         g_rowsVis = cnt == 0 ? 2 : std::max(1, std::min(cnt, avail));
         const int maxScroll = std::max(0, cnt - g_rowsVis);
         if (g_scroll > maxScroll) g_scroll = maxScroll;
     }
-    P(kRcList,   24,  listTop, 756, listTop + g_rowsVis * kRowH);
+    P(kRcList,   24,  listTop, 1152, listTop + g_rowsVis * kRowH);
     const int by = listTop + g_rowsVis * kRowH + 10;
-    P(kRcAdd,    24,  by, 198, by + 34);
-    P(kRcOpen,   210, by, 384, by + 34);
-    P(kRcToggle, 396, by, 570, by + 34);
-    P(kRcRemove, 582, by, 756, by + 34);
+    P(kRcAdd,    24,  by, 250, by + 40);
+    if (g_manual.empty()) { P(kRcOpen, 0, 0, 0, 0); P(kRcToggle, 0, 0, 0, 0); P(kRcRemove, 0, 0, 0, 0); }   // aucun plugin ajouté : pas de boutons Ouvrir / On-Off / Retirer
+    else {
+        P(kRcOpen,   262, by, 436, by + 40);
+        P(kRcToggle, 448, by, 622, by + 40);
+        P(kRcRemove, 634, by, 808, by + 40);
+    }
     const int sbTop = kTop;   // carte Soundboard : sous la liste des plugins ajoutés (et sous la colonne « Effets »)
     P(kRcSb, 24, sbTop, 1152, sbTop + SbCardH());
     P(kRcSbRec, 1152 - 220, sbTop + SbCardH() + 8, 1152, sbTop + SbCardH() + 8 + 32);   // juste sous la carte Soundboard, alignée à droite
@@ -2586,6 +2655,8 @@ static int HitTest(int px, int py)
     if (np > 0 && PtIn(kRcDDef, x, y)) return B_DDEF;
     for (int i = 0; i < np; ++i) if (PtIn(kRcPar[i], x, y) && y >= kRcPar[i].top + 40) return B_SLIDER + i;
     if (g_eqOpen && g_detail == 1) {
+        if (PtIn(kRcEqTog, x, y)) return B_EQTOG;   // pastille « Activé » de l'en-tête
+        if (g_showCurve && PtIn(kRcListen, x, y)) return B_LISTEN;
         for (int id = B_AUTOEQ; id <= B_EQCURVE; ++id) {
             const RECT* r = BtnRect(id);
             if (r && PtIn(*r, x, y)) return id;
@@ -2822,8 +2893,8 @@ static void ForgetVoice()
     SetEqNote(L"Voix moyenne effacée : l'analyse repart de zéro.");
 }
 
-static float StrX0() { return (float)kRcEqStr.left + 128.0f; }
-static float StrX1() { return (float)kRcEqStr.right - 64.0f; }
+static float StrX0() { return (float)kRcEqStr.left + 54.0f; }
+static float StrX1() { return (float)kRcEqStr.right - 62.0f; }
 
 // Force de l'Auto-EQ : 0..100 %, par pas de 10
 static void SetStrengthFromX(int px)
@@ -2836,8 +2907,6 @@ static void SetStrengthFromX(int px)
     Redraw();
 }
 
-static void CycleVoice()   { g_vox  = (g_vox + 1) % EQ_NVOICES;     EqComputeRef(g_vox, g_prof, g_ref); SaveEqPrefs(); Redraw(); }
-static void CycleProfile() { g_prof = (g_prof + 1) % EQ_NPROFILES;  EqComputeRef(g_vox, g_prof, g_ref); SaveEqPrefs(); Redraw(); }
 
 // ---------------------------------------------------------------------------
 // Courbe : affichée ou masquée (masquée = aucune analyse dans audiodg, aucun minuteur)
@@ -3142,6 +3211,7 @@ static void DrawMicIcon(Graphics& g, float x, float y, Pen& pen, const Color* ca
     g.DrawLine(&pen, x - 6, y + 17, x + 6, y + 17);
 }
 
+static void DrawGainLogoAt(Graphics& g, float cx, float cy, float sc, Color ic);
 // Logo du Gain : 8 barres verticales arrondies (hautes au milieu, basses aux bords), repris du dessin fourni (990 x 895 px)
 static void DrawGainButton(Graphics& g)
 {
@@ -3149,10 +3219,14 @@ static void DrawGainButton(Graphics& g)
     bool hot = en && g_hot == B_GAIN, down = hot && g_down == B_GAIN;
     (void)hot;
     float cx = (float)kGainCx, cy = (float)kGainCy, r = (float)kGainR - (down ? 2.0f : 0.0f);
+    DrawGainLogoAt(g, cx, cy, 1.1f * kGainR / 50.0f, on ? cIconOn : cIconOff);
+    (void)r;
+}
+static void DrawGainLogoAt(Graphics& g, float cx, float cy, float sc, Color ic)
+{
     GraphicsState st = g.Save();
     g.TranslateTransform(cx, cy);
-    g.ScaleTransform(1.1f * kGainR / 50.0f, 1.1f * kGainR / 50.0f);
-    Color ic = on ? cIconOn : cIconOff;
+    g.ScaleTransform(sc, sc);
     // { gauche, haut, bas } en pixels du dessin ; largeur d'une barre = 61 px ; centre du dessin = (507.5 ; 454)
     static const float bars[8][3] = { { 158, 388, 531 }, { 250, 340, 591 }, { 342, 273, 634 }, { 434, 207, 701 },
                                       { 527, 139, 769 }, { 619, 234, 663 }, { 704, 300, 590 }, { 796, 388, 488 } };
@@ -3161,27 +3235,23 @@ static void DrawGainButton(Graphics& g)
         const float x = (bars[i][0] - 507.5f) * k, y = (bars[i][1] - 454.0f) * k;
         FillRound(g, RectF(x, y, 61.0f * k, (bars[i][2] - bars[i][1]) * k), 1.0f, ic);
     }
-    (void)r;
     g.Restore(st);
 }
 
-static void DrawChevron(Graphics& g, float x, float y)
+static void DrawChevron(Graphics& g, float x, float y, bool white = false)
 {
-    Pen p(cMuted, 2.0f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+    Pen p(white ? cText : cMuted, 2.0f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
     PointF pts[3] = { PointF(x - 5, y - 2), PointF(x, y + 3), PointF(x + 5, y - 2) };
     g.DrawLines(&p, pts, 3);
 }
 
-static void DrawEqButton(Graphics& g)
+// logo de l'égaliseur (centre cx, cy ; sc = échelle, 0,68 = taille de la carte)
+static void DrawEqLogoAt(Graphics& g, float cx, float cy, float sc, bool on)
 {
-    bool en = IsEnabled(B_EQ), on = g_eqSlot >= 0 && g_sh && g_sh->slots[g_eqSlot].enabled;
-    bool hot = en && g_hot == B_EQ, down = hot && g_down == B_EQ;
-    float cx = (float)kEqCx, cy = (float)kEqCy, r = (float)kEqR - (down ? 2.0f : 0.0f);
-
     // logo : 4 curseurs verticaux, boutons ronds de tailles différentes (boutons blancs si actif)
     GraphicsState st = g.Save();
     g.TranslateTransform(cx, cy);
-    g.ScaleTransform(kEqR / 50.0f, kEqR / 50.0f);
+    g.ScaleTransform(sc, sc);
     const float tx[4] = { -27.0f, -9.0f, 9.0f, 27.0f };
     const float ky[4] = { 17.0f, 3.0f, -10.0f, 3.0f };
     const float kr[4] = { 8.5f, 5.5f, 8.5f, 5.5f };
@@ -3196,6 +3266,11 @@ static void DrawEqButton(Graphics& g)
         g.FillEllipse(&kb, tx[i] - kr[i], ky[i] - kr[i], kr[i] * 2, kr[i] * 2);
     }
     g.Restore(st);
+}
+static void DrawEqButton(Graphics& g)
+{
+    const bool on = g_eqSlot >= 0 && g_sh && g_sh->slots[g_eqSlot].enabled;
+    DrawEqLogoAt(g, (float)kEqCx, (float)kEqCy, kEqR / 50.0f, on);
 }
 
 // Logo de la Reverb : 5 arcs concentriques (cx, cy, rayon extérieur, rayon intérieur), repris du dessin fourni (352 x 610 px)
@@ -3533,77 +3608,52 @@ static void DrawParCard(Graphics& g, int k, int i, const ParDesc& d)
     g.FillEllipse(&kb, kx - 10.0f, cy - 10.0f, 20.0f, 20.0f);
 }
 
+// Logo PNG intégré (fond transparent) -> Bitmap GDI+ autonome (copie en mémoire, le flux n'est pas conservé)
+static Bitmap* LoadPngLogo(const unsigned char* data, size_t n)
+{
+    IStream* st = SHCreateMemStream(data, (UINT)n);
+    if (!st) return nullptr;
+    Bitmap* src = Bitmap::FromStream(st);
+    Bitmap* out = nullptr;
+    if (src && src->GetLastStatus() == Ok) {
+        out = new Bitmap((INT)src->GetWidth(), (INT)src->GetHeight(), PixelFormat32bppPARGB);
+        Graphics gg(out);
+        gg.SetCompositingMode(CompositingModeSourceCopy);
+        gg.DrawImage(src, 0, 0, (INT)src->GetWidth(), (INT)src->GetHeight());
+    }
+    delete src;
+    st->Release();
+    return out;
+}
+static void DrawLogoImage(Graphics& g, Bitmap* bmp, const RectF& dst)
+{
+    if (!bmp) return;
+    GraphicsState gs = g.Save();
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    ImageAttributes ia; ia.SetWrapMode(WrapModeTileFlipXY);
+    g.DrawImage(bmp, dst, 0.0f, 0.0f, (REAL)bmp->GetWidth(), (REAL)bmp->GetHeight(), UnitPixel, &ia);
+    g.Restore(gs);
+}
+
 // En-tête : titre, trait fin avec segment blanc, bouton retour (vue paramètres) et onglet orange de la langue (coin haut droit)
-// Titre « SpectrAPO » : le « O » est un anneau dont le trait se prolonge en courbe audio (onde qui s'atténue vers la droite).
+// Titre « SpectrAPO » : image fournie (le « S » et le « O » se prolongent en onde audio).
 static void DrawTitleWave(Graphics& g)
 {
-    const float px = 28.0f;
-    const Font* f = CachedFont(px, false);   // graisse normale : lettres plus fines
-    StringFormat sf(StringFormat::GenericTypographic());
-    sf.SetLineAlignment(StringAlignmentCenter);
-    SolidBrush br(cText);
-    const float x0 = 28.0f, top = -66.0f, hh = 46.0f;
-    const float sp = 1.8f;                    // espacement ajouté entre les lettres (px)
-    const wchar_t* word = L"SpectrAP";
-    const int nl = 8;
-    for (int i = 0; i < nl; ++i) {            // une lettre à la fois : la position suit la mesure du début du mot (crénage conservé) + l'espacement
-        const std::wstring pre(word, (size_t)i);
-        const float xi = i ? TextW(g, pre.c_str(), px, false) : 0.0f;
-        g.DrawString(word + i, 1, f, RectF(x0 + xi + sp * i, top, 60.0f, hh), &sf, &br);
-    }
-    const float w = TextW(g, word, px, false) + sp * (nl - 1);
-    // position verticale des majuscules (d'après les métriques de la police)
-    float capMid = top + hh * 0.5f + 1.0f;
-    {
-        FontFamily fam;
-        if (f->GetFamily(&fam) == Ok) {
-            const int st = f->GetStyle();
-            const float em = (float)fam.GetEmHeight(st);
-            const float asc = fam.GetCellAscent(st) / em * px, dsc = fam.GetCellDescent(st) / em * px;
-            const float baseline = top + hh * 0.5f - (asc + dsc) * 0.5f + asc;
-            capMid = baseline - 0.35f * px;
-        }
-    }
-    const float sw = 2.8f, r = 9.2f;
-    const float cx = x0 + w + 2.5f + r + sw * 0.5f, cy = capMid;
-    Pen pen(cText, sw);
-    pen.SetStartCap(LineCapRound); pen.SetEndCap(LineCapRound); pen.SetLineJoin(LineJoinRound);
-    // Un seul trait continu : le « O » part du bas de l'anneau, fait un tour complet (sens anti-horaire),
-    // revient en bas puis repart tangentiellement vers la droite en onde qui s'amplifie puis s'éteint.
-    // Pas de raccord ni de coin : la tangente est horizontale au point de jonction.
-    const float PI = 3.14159265f;
-    const int NC = 90, NW = 90;
-    PointF pts[NC + NW + 1];
-    for (int i = 0; i <= NC; ++i) {
-        const float a = 0.5f * PI - 2.0f * PI * (float)i / (float)NC;      // départ en bas (y vers le bas), on monte par la droite
-        pts[i] = PointF(cx + r * cosf(a), cy + r * sinf(a));
-    }
-    const float yb = cy + r;                    // point de jonction : bas de l'anneau
-    const float xs = cx;
-    const float L = 96.0f, A = 10.5f;
-    for (int i = 1; i <= NW; ++i) {
-        const float t = (float)i / (float)NW;
-        const float k = std::min(1.0f, t / 0.28f);
-        const float sm = k * k * (3.0f - 2.0f * k);                         // 0 -> 1, pente nulle aux deux bouts
-        const float base = yb + (cy - yb) * sm;                              // l'axe de l'onde remonte à mi-hauteur des capitales
-        const float ramp = std::min(1.0f, t / 0.22f);
-        const float env = ramp * ramp * (3.0f - 2.0f * ramp) * (1.0f - 0.35f * t) * sinf(PI * std::min(1.0f, (1.0f - t) / 0.22f + 0.0f) * 0.5f);
-        pts[NC + i] = PointF(xs + L * t, base - A * env * sinf(2.0f * PI * 2.5f * t));
-    }
-    g.DrawLines(&pen, pts, NC + NW + 1);
+    static Bitmap* bmp = LoadPngLogo(kLogoTitlePng, sizeof(kLogoTitlePng));
+    const float h = 52.0f, w = h * (float)kLogoTitleW / (float)kLogoTitleH;
+    DrawLogoImage(g, bmp, RectF(24.0f, -68.0f, w, h));
 }
 
 static void DrawHeader(Graphics& g)
 {
     const bool det = g_detail >= 0;
-    if (det) Txt(g, TR(kCardTitle[g_detail]), 28, true, cText, RectF(154.0f, -66.0f, 700.0f, 46.0f));
+    if (det) { /* aucun titre à côté du bouton retour dans les paramètres */ }   // pas de titre à côté du bouton retour pour Gain, Égaliseur, Reverb, Delay, Pitch, Mégaphone, Vibrato
     else     DrawTitleWave(g);
     {
         const REAL xe = (REAL)(kClientW - 190);
         Pen thin(Color(55, 255, 255, 255), 2.0f);
         g.DrawLine(&thin, 24.0f, -10.0f, xe, -10.0f);
-        Pen seg(Color(255, 255, 255, 255), 3.0f);
-        g.DrawLine(&seg, xe - 48.0f, -10.0f, xe, -10.0f);
     }
     if (det) {
         const bool hot = g_hot == B_BACK;
@@ -3615,6 +3665,10 @@ static void DrawHeader(Graphics& g)
         g.DrawLine(&ar, cx - 20.0f, cy, cx - 12.0f, cy - 8.0f);
         g.DrawLine(&ar, cx - 20.0f, cy, cx - 12.0f, cy + 8.0f);
     }
+}
+
+static void DrawLang(Graphics& g)   // bouton de langue : en bas de la barre d'onglets, dessiné après elle
+{
     {   // onglet de la langue
         const bool hot = g_hot == B_LANG, down = hot && g_down == B_LANG;
         const REAL x = (REAL)kRcLang.left, y = (REAL)kRcLang.top, w = (REAL)(kRcLang.right - kRcLang.left), h = (REAL)(kRcLang.bottom - kRcLang.top);
@@ -3721,9 +3775,10 @@ static void DrawThreshold(Graphics& g, float x, float T, float B, float L, float
 static void DrawCompGraphs(Graphics& g)
 {
     const float thr = ParVal(6, kParComp[0]), ratio = ParVal(6, kParComp[1]), att = ParVal(6, kParComp[2]), rel = ParVal(6, kParComp[3]), mk = ParVal(6, kParComp[4]);
-    const float x0 = (float)kRcDDef.left, w = (float)(kRcDDef.right - kRcDDef.left);
-    const float y0 = (float)kRcDDef.bottom + 16.0f, yEnd = (float)kBaseH - 16.0f;
-    const float h1 = 236.0f, h2 = yEnd - (y0 + h1 + 12.0f);
+    const int gk = 6;
+    const float x0 = (float)kRcCard[gk].left, wt = (float)(kRcCard[gk].right - kRcCard[gk].left), w = (wt - 12.0f) * 0.5f;   // deux graphiques côte à côte, sous la grande carte
+    const float y0 = (float)kRcCard[gk].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;
+    const float h1 = std::min(320.0f, yEnd - y0), h2 = h1;
     float L, T, R, B;
 
     // 1) courbe d'entrée / sortie
@@ -3746,7 +3801,7 @@ static void DrawCompGraphs(Graphics& g)
     }
     // 2) réponse dans le temps : silence -> voix forte -> silence (la distance entrée / sortie = réduction de gain)
     if (h2 > 90.0f) {
-        const RectF rc(x0, y0 + h1 + 12.0f, w, h2);
+        const RectF rc(x0 + w + 12.0f, y0, w, h2);
         GraphPanel(g, rc, TR(L"Réponse dans le temps"));
         GraphPlotRect(rc, &L, &T, &R, &B);
         const float tmax = 1200.0f;
@@ -3780,9 +3835,10 @@ static void DrawCompGraphs(Graphics& g)
 static void DrawGateGraphs(Graphics& g)
 {
     const float thr = ParVal(7, kParNg[0]), att = ParVal(7, kParNg[1]), hold = ParVal(7, kParNg[2]), rel = ParVal(7, kParNg[3]), red = ParVal(7, kParNg[4]);
-    const float x0 = (float)kRcDDef.left, w = (float)(kRcDDef.right - kRcDDef.left);
-    const float y0 = (float)kRcDDef.bottom + 16.0f, yEnd = (float)kBaseH - 16.0f;
-    const float h1 = 236.0f, h2 = yEnd - (y0 + h1 + 12.0f);
+    const int gk = 7;
+    const float x0 = (float)kRcCard[gk].left, wt = (float)(kRcCard[gk].right - kRcCard[gk].left), w = (wt - 12.0f) * 0.5f;   // deux graphiques côte à côte, sous la grande carte
+    const float y0 = (float)kRcCard[gk].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;
+    const float h1 = std::min(320.0f, yEnd - y0), h2 = h1;
     float L, T, R, B;
 
     // 1) courbe d'entrée / sortie : sous le seuil, le son est baissé de « Réduction » dB ; la zone orange = hystérésis (le gate se referme à seuil - 4 dB)
@@ -3811,7 +3867,7 @@ static void DrawGateGraphs(Graphics& g)
     }
     // 2) réponse dans le temps : bruit de fond -> voix -> bruit de fond (ouverture : attaque, fermeture : maintien puis relâchement)
     if (h2 > 90.0f) {
-        const RectF rc(x0, y0 + h1 + 12.0f, w, h2);
+        const RectF rc(x0 + w + 12.0f, y0, w, h2);
         GraphPanel(g, rc, TR(L"Réponse dans le temps"));
         GraphPlotRect(rc, &L, &T, &R, &B);
         const float tmax = 1600.0f;
@@ -3854,16 +3910,277 @@ static void DrawGateGraphs(Graphics& g)
     }
 }
 
+// ---- De-esser --------------------------------------------------------------
+// Graphique construit à partir du vrai fonctionnement de deesser.dll (lu dans la DLL) :
+//  - le son est coupé en deux à la fréquence de coupure (filtres Linkwitz-Riley d'ordre 4) : graves/médiums d'un côté, aigus de l'autre ;
+//  - le niveau des aigus est comparé au seuil ; au-dessus, une compression 6:1 (coude de 6 dB) calcule la réduction ;
+//  - elle n'est appliquée que si les aigus dominent les graves/médiums (le « s » ; coefficient de 0 à 1 : 0 quand les aigus sont 10 dB sous les graves, 1 quand ils les égalent) ;
+//  - seuls les aigus sont baissés (au maximum de « Réduction max ») ; sortie = graves + aigus × gain.
+// Le spectre dessiné est celui d'un « s » type (fixe) ; la courbe « après » applique la vraie réponse du filtre : (1 + g·x⁴) / (1 + x⁴), x = f / coupure.
+static float DesSibDb(float khz)   // spectre d'un « s » : peu de graves, une bosse vers 7 kHz
+{
+    const float f = std::max(khz, 0.3f);
+    const float low = -44.0f - 5.0f * log2f(f / 0.3f);
+    const float z = (khz - 7.0f) / 2.5f;
+    const float bump = -25.0f - 18.0f * z * z;
+    return 10.0f * log10f(powf(10.0f, low / 10.0f) + powf(10.0f, bump / 10.0f));
+}
+static void DrawDesGraph(Graphics& g)
+{
+    const float thr = ParVal(5, kParDes[0]), fc = ParVal(5, kParDes[1]) / 1000.0f, maxRed = std::min(30.0f, ParVal(5, kParDes[2]));
+    const float x0 = (float)kRcCard[5].left, w = (float)(kRcCard[5].right - kRcCard[5].left);   // même largeur que la grande carte
+    const float y0 = (float)kRcCard[5].bottom + 14.0f, yEnd = (float)kBaseH - 16.0f;            // juste en dessous
+    const float h = std::min(320.0f, yEnd - y0);
+    if (h < 150.0f) return;
+    const RectF rc(x0, y0, w, h);
+    float L, T, R, B;
+    GraphPanel(g, rc, L"");
+    GraphPlotRect(rc, &L, &T, &R, &B);
+    const float yLo = -80.0f, yHi = 0.0f, fMax = 12.0f;
+    GraphGrid(g, L, T, R, B, 0, fMax, 2, yLo, yHi, 20, TR(L"Fréquence (kHz)"), TR(L"Niveau (dB)"));
+
+    // même calcul que le DSP : niveau des aigus (au-dessus de la coupure) et des graves/médiums (filtre passe-bas à max(1,5 kHz ; 0,4 × coupure))
+    float hiDb = -200.0f, loDb = -200.0f;
+    const float lpFc = std::max(1.5f, 0.4f * fc);
+    for (float f = 0.05f; f <= fMax; f += 0.05f) {
+        const float v = DesSibDb(f);
+        if (f >= fc) hiDb = std::max(hiDb, v);
+        if (f <= lpFc) loDb = std::max(loDb, v);
+    }
+    const float over = hiDb - thr;                                           // dépassement du seuil
+    float target = 0.0f;                                                     // compression 6:1, coude de 6 dB
+    if (over >= 3.0f) target = over * (5.0f / 6.0f);
+    else if (over > -3.0f) target = (5.0f / 6.0f) * (over + 3.0f) * (over + 3.0f) / 12.0f;
+    const float dom = GrClampF((hiDb - loDb + 10.0f) / 10.0f, 0.0f, 1.0f);  // les aigus dominent-ils les graves ?
+    const float red = std::min(maxRed, target * dom);
+    const float gl = powf(10.0f, -red / 20.0f);                              // gain appliqué aux aigus
+
+    {   // zone traitée : à droite de la fréquence de coupure
+        SolidBrush zb(Color(30, 255, 214, 92));
+        const float xa = GrX(fc, 0, fMax, L, R);
+        g.FillRectangle(&zb, xa, T, R - xa, B - T);
+        Pen cp(Color(150, 255, 214, 92), 1.2f); cp.SetDashStyle(DashStyleDot);
+        g.DrawLine(&cp, xa, T, xa, B);
+        wchar_t t[64]; StringCchPrintfW(t, 64, TR(L"Zone traitée (à partir de %.1f kHz)"), fc);
+        Txt(g, t, 10, true, Color(255, 255, 214, 92), RectF(xa + 6.0f, B - 20.0f, R - xa - 8.0f, 14.0f));
+    }
+    {   // seuil
+        Pen p(kGrThr, 1.5f); p.SetDashStyle(DashStyleDash);
+        const float y = GrY(thr, yLo, yHi, T, B);
+        g.DrawLine(&p, L, y, R, y);
+        wchar_t t[48]; StringCchPrintfW(t, 48, TR(L"Seuil %d dB"), (int)lroundf(thr));
+        Txt(g, t, 10, true, kGrThr, RectF(L + 6.0f, y - 16.0f, 120.0f, 14.0f));
+    }
+    // voix avant (blanc) et après (jaune) : réponse exacte du filtre (graves + aigus × gain)
+    std::vector<PointF> pin, pout;
+    for (float f = 0.1f; f <= fMax + 0.001f; f += 0.05f) {
+        const float in = DesSibDb(f);
+        const float x = f / fc, x4 = x * x * x * x;
+        const float resp = (1.0f + gl * x4) / (1.0f + x4);
+        pin.push_back(PointF(GrX(f, 0, fMax, L, R), GrY(in, yLo, yHi, T, B)));
+        pout.push_back(PointF(GrX(f, 0, fMax, L, R), GrY(in + 20.0f * log10f(resp), yLo, yHi, T, B)));
+    }
+    GraphLine(g, pin, Color(150, 255, 255, 255), 1.8f);
+    GraphLine(g, pout, cYellow, 2.8f);
+    GraphLegend(g, rc, TR(L"avant"), Color(150, 255, 255, 255), TR(L"après"), cYellow);
+    {   // repères : les sifflantes, et la réduction obtenue
+        Txt(g, TR(L"Sifflantes (« s », « ch »)"), 10, true, Color(200, 255, 255, 255),
+            RectF(GrX(7.0f, 0, fMax, L, R) - 90.0f, GrY(DesSibDb(7.0f), yLo, yHi, T, B) - 20.0f, 180.0f, 14.0f), StringAlignmentCenter);
+        wchar_t t[64];
+        if (red > 0.05f)                    StringCchPrintfW(t, 64, TR(L"Réduction : -%.0f dB"), red);
+        else if (over > -3.0f && dom < 0.99f) StringCchPrintfW(t, 64, TR(L"Aucune réduction : les aigus ne dominent pas assez"));
+        else                                StringCchPrintfW(t, 64, TR(L"Aucune réduction : sous le seuil"));
+        Txt(g, t, 12, true, cYellow, RectF(L + 6.0f, T + 4.0f, 420.0f, 18.0f));
+    }
+}
+
+// Icône « Réinitialiser » (deux flèches courbes) : la même pour l'égaliseur et pour « Valeurs par défaut » de tous les plugins
+static void DrawResetIcon(Graphics& gg, Pen& p, float cx, float cy)
+{
+        // deux grosses flèches courbes en contour (symbole « actualiser »), la 2e est la 1re tournée de 180°
+        const float rm = 8.0f, hw = 1.8f, hh = 3.7f;
+        auto pt = [&](float r, float deg) { const float a = deg * 0.0174532925f; return PointF(cx + r * cosf(a), cy + r * sinf(a)); };
+        for (int k = 0; k < 2; ++k) {
+            const float o = 180.0f * (float)k;
+            std::vector<PointF> v;
+            for (float d = -25.0f; d >= -150.0f; d -= 5.0f) v.push_back(pt(rm + hw, d + o));   // bord extérieur
+            v.push_back(pt(rm + hh, -150.0f + o));
+            v.push_back(pt(rm, -180.0f + o));                                                   // pointe
+            v.push_back(pt(rm - hh, -150.0f + o));
+            for (float d = -150.0f; d <= -25.0f; d += 5.0f) v.push_back(pt(rm - hw, d + o));   // bord intérieur
+            gg.DrawPolygon(&p, v.data(), (INT)v.size());
+        }
+}
+
+// Bouton « Valeurs par défaut » (vue « paramètres ») : icône + texte, comme « Réinitialiser » de l'égaliseur
+static void DrawDefBtn(Graphics& g, const wchar_t* lab)
+{
+    const RECT& r = kRcDDef;
+    DrawBtn(g, B_DDEF, L"", 0);
+    const Color tc = IsEnabled(B_DDEF) ? cText : Color(120, 255, 255, 255);
+    const float tw = TextW(g, lab, 14, true), cx = (float)(r.left + r.right) * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
+    Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+    DrawResetIcon(g, p, cx - tw * 0.5f - 22.0f, cy);   // logo juste avant le texte ; le texte, lui, est centré dans le bouton
+    Txt(g, lab, 14, true, tc, RF(r), StringAlignmentCenter);
+}
+
+// Interrupteur commun (De-esser, Égaliseur, Gain) : piste violette + rond jaune quand c'est actif
+static void DrawSwitch(Graphics& g, const RECT& r, bool on, bool hot, bool down)
+{
+    const float h = (float)(r.bottom - r.top), d = h - 10.0f;
+    FillRound(g, RF(r), h * 0.5f, on ? (down ? Color(255, 96, 72, 210) : hot ? Color(255, 128, 104, 245) : Color(255, 112, 86, 232))
+                                     : (down ? Color(40, 255, 255, 255) : hot ? Color(95, 255, 255, 255) : Color(70, 255, 255, 255)));
+    const float kx = on ? (float)r.right - 5.0f - d : (float)r.left + 5.0f, ky = (float)r.top + 5.0f;
+    if (on) { SolidBrush gl(Color(70, 255, 214, 92)); g.FillEllipse(&gl, kx - 4.0f, ky - 4.0f, d + 8.0f, d + 8.0f); }
+    SolidBrush kb(on ? cYellow : Color(255, 226, 220, 240));
+    g.FillEllipse(&kb, kx, ky, d, d);
+}
+
+// Logo du De-esser (fourni) : 5 barres arrondies, coupées net par un trait pointillé (le seuil) ; boîte de 42 x 22 centrée en (cx, cy)
+static void DrawDesLogoAt(Graphics& g, float cx, float cy, float sc, bool on)
+{
+    GraphicsState st = g.Save();
+    g.TranslateTransform(cx, cy);
+    g.ScaleTransform(sc, sc);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    const Color col = on ? Color(255, 245, 245, 250) : Color(150, 255, 255, 255);
+    static const float topY[5] = { -1.0f, -11.0f, -11.0f, -11.0f, -4.0f };   // sommet de chaque barre (les 3 hautes touchent le seuil)
+    Pen bar(col, 5.0f);
+    for (int i = 0; i < 5; ++i) {
+        const float x = -18.5f + 9.0f * (float)i;
+        const bool cut = topY[i] <= -10.9f;
+        bar.SetStartCap(cut ? LineCapFlat : LineCapRound);   // barre coupée au seuil : sommet plat
+        bar.SetEndCap(LineCapRound);
+        g.DrawLine(&bar, x, topY[i] + (cut ? 0.0f : 2.5f), x, 11.0f - 2.5f);
+    }
+    Pen thr(col, 1.4f);
+    const REAL dp[2] = { 3.0f, 1.4f };
+    thr.SetDashPattern(dp, 2);
+    g.DrawLine(&thr, -21.0f, -10.3f, 21.0f, -10.3f);
+    g.Restore(st);
+}
+
+// Vue « paramètres » du De-esser : une seule carte (en-tête : logo, titre, interrupteur) puis les 3 réglages côte à côte
+static void DrawParamsPanel(Graphics& g, int k)
+{
+    const int slot = *BuiltinSlotVar(k);
+    const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
+    const RectF rc = RF(kRcCard[k]);
+    FillRound(g, rc, 22, Color(40, 255, 255, 255));
+    if (k == 5) DrawDesLogoAt(g, rc.X + 58.0f, rc.Y + 45.0f, 1.7f, on);
+    else {   // logo de la carte (le même que dans la vue d'ensemble), agrandi
+        int* cxp[11] = { &kGainCx, &kEqCx, &kRevCx, &kDelCx, &kPitCx, &kDesCx, &kCompCx, &kNgCx, &kNsCx, &kMegCx, &kVibCx };
+        int* cyp[11] = { &kGainCy, &kEqCy, &kRevCy, &kDelCy, &kPitCy, &kDesCy, &kCompCy, &kNgCy, &kNsCy, &kMegCy, &kVibCy };
+        int* px = cxp[k]; int* py = cyp[k];
+        const int sx = *px, sy = *py; *px = 0; *py = 0;
+        GraphicsState ls = g.Save();
+        g.TranslateTransform(rc.X + 58.0f, rc.Y + 45.0f); g.ScaleTransform(1.5f, 1.5f);
+        kIconFn[k](g);
+        g.Restore(ls); *px = sx; *py = sy;
+    }
+    Txt(g, TR(kCardTitle[k]), 24, true, cText, RectF(rc.X + 112.0f, rc.Y + 22.0f, 420.0f, 46.0f), StringAlignmentNear, StringAlignmentCenter);
+    DrawSwitch(g, kRcDTog, on, g_hot == B_DTOG, g_hot == B_DTOG && g_down == B_DTOG);   // interrupteur Activé / Désactivé
+    int n = 0; const ParDesc* pd = DetailPars(k, &n);
+    for (int i = 0; i < n; ++i) {
+        const RECT& c = kRcPar[i];
+        const ParDesc& d = pd[i];
+        const bool hot = g_hot == B_SLIDER + i || g_dragSl == i;
+        const bool lit = on && !(k == 4 && (int)(g_sh->slots[slot].params[2] + 0.5f) != i);   // Pitch : un seul des deux réglages est appliqué
+        const float v = ParVal(k, d);
+        const float cw = (float)(c.right - c.left), cx = (float)(c.left + c.right) * 0.5f;
+        if (i > 0) { Pen dv(Color(46, 255, 255, 255), 1.0f); g.DrawLine(&dv, (float)c.left, (float)c.top + 30.0f, (float)c.left, (float)c.bottom - 22.0f); }   // séparation entre les réglages
+        Txt(g, TR(d.label), 16, false, lit ? cText : Color(190, 255, 255, 255), RectF((REAL)c.left, (REAL)c.top + 36.0f, cw, 26.0f), StringAlignmentCenter);
+        wchar_t num[32], unit[24];
+        FmtParts(d.fmt, v, num, unit);
+        const float wn = TextW(g, num, 28, true), wu = unit[0] ? TextW(g, unit, 14, true) : 0.0f;
+        const float tot = wn + (unit[0] ? 6.0f + wu : 0.0f), xs = cx - tot * 0.5f;
+        Txt(g, num, 28, true, lit ? cText : Color(200, 255, 255, 255), RectF(xs - 4.0f, (REAL)c.top + 72.0f, wn + 40.0f, 40.0f));
+        if (unit[0]) Txt(g, unit, 14, true, Color(200, 255, 255, 255), RectF(xs + wn + 6.0f, (REAL)c.top + 88.0f, wu + 30.0f, 24.0f));
+        float x0, x1; SliderRange(i, &x0, &x1);
+        const float cy = (float)c.bottom - 36.0f;
+        const float f = (d.mx > d.mn) ? (v - d.mn) / (d.mx - d.mn) : 0.0f;
+        const float kx = x0 + (x1 - x0) * f, kr = hot ? 11.0f : 10.0f;
+        FillRound(g, RectF(x0, cy - 4.0f, x1 - x0, 8.0f), 4.0f, Color(55, 255, 255, 255));
+        if (kx > x0 + 1.0f) FillRound(g, RectF(x0, cy - 4.0f, kx - x0, 8.0f), 4.0f, lit ? kPlugCol[k] : Color(170, 255, 255, 255));
+        SolidBrush sh(Color(60, 0, 0, 0)), kb(Color(255, 255, 255, 255));
+        g.FillEllipse(&sh, kx - kr, cy - kr + 2.0f, kr * 2, kr * 2);
+        g.FillEllipse(&kb, kx - kr, cy - kr, kr * 2, kr * 2);
+    }
+}
+
+// Vue « paramètres » du Gain : une grande carte (logo, titre, valeur, curseur) + une carte à droite (valeur, interrupteur, valeurs par défaut)
+static void DrawGainPanel(Graphics& g)
+{
+    int n = 0; const ParDesc* pd = DetailPars(0, &n);
+    if (n < 1) return;
+    const ParDesc& d = pd[0];
+    const bool on = g_gainSlot >= 0 && g_sh && g_sh->slots[g_gainSlot].enabled;
+    const bool hotS = g_hot == B_SLIDER || g_dragSl == 0;
+    float v = ParVal(0, d);
+    if (fabsf(v) < 0.05f) v = 0.0f;   // pas de « -0.0 »
+    const Color bd(48, 255, 255, 255), dim(200, 255, 255, 255);
+    wchar_t num[32], unit[24];
+    FmtParts(d.fmt, v, num, unit);
+
+    // ---- grande carte à gauche
+    const RectF rr = RF(kRcCard[0]);
+    const RectF lc(24.0f, rr.Y, 732.0f, rr.Height);
+    FillRound(g, lc, 22, Color(40, 255, 255, 255));
+    { GraphicsPath bp; RoundPath(bp, lc, 22); Pen bpn(bd, 1.2f); g.DrawPath(&bpn, &bp); }
+    DrawGainLogoAt(g, lc.X + 70.0f, lc.Y + 68.0f, 1.5f, on ? cIconOn : cIconOff);
+    Txt(g, TR(kCardTitle[0]), 34, true, on ? cText : Color(200, 255, 255, 255), RectF(lc.X + 124.0f, lc.Y + 30.0f, 420.0f, 44.0f));
+    Txt(g, TR(L"Ajustez le volume du signal."), 16, false, dim, RectF(lc.X + 126.0f, lc.Y + 76.0f, 520.0f, 26.0f));
+    {   // valeur dans une pastille centrée
+        const float wn = TextW(g, num, 38, true), wu = unit[0] ? TextW(g, unit, 18, true) : 0.0f;
+        const float tot = wn + (unit[0] ? 8.0f + wu : 0.0f), pw = std::max(tot + 64.0f, 230.0f), ph = 66.0f;
+        const float px = lc.X + (lc.Width - pw) * 0.5f, py = lc.Y + 140.0f;
+        FillRound(g, RectF(px, py, pw, ph), ph * 0.5f, Color(26, 255, 255, 255));
+        { GraphicsPath pp; RoundPath(pp, RectF(px, py, pw, ph), ph * 0.5f); Pen ppn(Color(70, 255, 255, 255), 1.4f); g.DrawPath(&ppn, &pp); }
+        const float xs = px + (pw - tot) * 0.5f;
+        Txt(g, num, 38, true, on ? cText : dim, RectF(xs - 4.0f, py, wn + 40.0f, ph));
+        if (unit[0]) Txt(g, unit, 18, true, dim, RectF(xs + wn + 10.0f, py + 8.0f, wu + 40.0f, ph - 8.0f));
+    }
+    {   // curseur
+        float x0, x1; SliderRange(0, &x0, &x1);
+        const float cy = lc.Y + 244.0f;
+        const float f = (d.mx > d.mn) ? (v - d.mn) / (d.mx - d.mn) : 0.0f;
+        const float kx = x0 + (x1 - x0) * f, kr = hotS ? 19.0f : 18.0f;
+        FillRound(g, RectF(x0, cy - 7.0f, x1 - x0, 14.0f), 7.0f, Color(55, 255, 255, 255));
+        if (kx > x0 + 1.0f) FillRound(g, RectF(x0, cy - 7.0f, kx - x0, 14.0f), 7.0f, on ? kPlugCol[0] : Color(170, 255, 255, 255));
+        SolidBrush sh(Color(60, 0, 0, 0)), kb(Color(255, 255, 255, 255));
+        g.FillEllipse(&sh, kx - kr, cy - kr + 2.0f, kr * 2, kr * 2);
+        g.FillEllipse(&kb, kx - kr, cy - kr, kr * 2, kr * 2);
+        wchar_t t[32];
+        StringCchPrintfW(t, 32, L"%+.0f dB", d.mn);
+        Txt(g, t, 16, false, dim, RectF(x0 - 2.0f, cy + 24.0f, 140.0f, 24.0f));
+        StringCchPrintfW(t, 32, L"%+.0f dB", d.mx);
+        Txt(g, t, 16, false, dim, RectF(x1 - 138.0f, cy + 24.0f, 140.0f, 24.0f), StringAlignmentFar);
+    }
+
+    // ---- carte de droite
+    FillRound(g, rr, 22, Color(40, 255, 255, 255));
+    { GraphicsPath bp; RoundPath(bp, rr, 22); Pen bpn(bd, 1.2f); g.DrawPath(&bpn, &bp); }
+    Pen dv(Color(55, 255, 255, 255), 1.0f);
+    g.DrawLine(&dv, rr.X + 28.0f, rr.Y + 76.0f, rr.GetRight() - 28.0f, rr.Y + 76.0f);
+    {
+        const float wn = TextW(g, num, 44, true), wu = unit[0] ? TextW(g, unit, 20, true) : 0.0f;
+        const float tot = wn + (unit[0] ? 6.0f + wu : 0.0f), xs = rr.X + (rr.Width - tot) * 0.5f;
+        Txt(g, num, 44, true, on ? cText : dim, RectF(xs - 4.0f, rr.Y + 120.0f, wn + 40.0f, 70.0f));
+        if (unit[0]) Txt(g, unit, 20, true, dim, RectF(xs + wn + 10.0f, rr.Y + 142.0f, wu + 40.0f, 40.0f));
+    }
+    DrawSwitch(g, kRcDTog, on, g_hot == B_DTOG, g_hot == B_DTOG && g_down == B_DTOG);
+}
+
 // Vue « paramètres » : carte résumé + boutons à droite, curseurs à gauche (l'égaliseur affiche son panneau à la place des curseurs)
 static void DrawDetail(Graphics& g)
 {
     const int k = g_detail;
     const int slot = *BuiltinSlotVar(k);
     const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
-    DrawCard(g, k);
     int n = 0; const ParDesc* d = DetailPars(k, &n);
-    for (int i = 0; i < n; ++i) DrawParCard(g, k, i, d[i]);
-    DrawBtn(g, B_DTOG, on ? TR(L"Désactiver") : TR(L"Activer"), on ? 2 : 1);
+    if (k == 0) DrawGainPanel(g);        // Gain : grande carte (logo, titre, valeur, curseur) + carte à droite (valeur, interrupteur, valeur par défaut)
+    else if (k != 1) DrawParamsPanel(g, k);   // tous les autres plugins : une grande carte (logo, titre, interrupteur, raccourci, réglages côte à côte)
+    (void)on; (void)d;                   // l'égaliseur a son propre panneau
     for (int h = 0; h < 2; ++h) {
         const int hk = DetailHk(k, h);
         if (hk < 0) continue;
@@ -3872,9 +4189,10 @@ static void DrawDetail(Graphics& g)
         t += L" : " + HotkeyText(g_hk[hk].mods, g_hk[hk].vk);
         DrawBtn(g, h == 0 ? B_DHK0 : B_DHK1, t.c_str(), 0);
     }
-    if (n > 0) DrawBtn(g, B_DDEF, TR(L"Valeurs par défaut"), 0);
+    if (n > 0) DrawDefBtn(g, k == 0 ? TR(L"Valeur par défaut") : TR(L"Valeurs par défaut"));   // avec l'icône « Réinitialiser » (le Gain n'a qu'une valeur)
     if (k == 6) DrawCompGraphs(g);        // Compresseur : courbe + réponse dans le temps
     else if (k == 7) DrawGateGraphs(g);   // Noise Gate : courbe + réponse dans le temps
+    else if (k == 5) DrawDesGraph(g);     // De-esser : spectre de la voix avant / après
 }
 
 static void DrawEqGraph(Graphics& g)
@@ -4036,54 +4354,147 @@ static void DrawEqSliders(Graphics& g)
     }
 }
 
+// Bouton déroulant : texte à gauche + triangle à droite (même fond que les autres boutons)
+static void DrawEqDropdown(Graphics& g, int id, const wchar_t* text, bool compact = false)
+{
+    const RECT& r = *BtnRect(id);
+    DrawBtn(g, id, L"", 0);
+    const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
+    Txt(g, text, compact ? 11.0f : 13.0f, false, tc, RectF((REAL)r.left + 14, (REAL)r.top, (REAL)(r.right - r.left - 40), (REAL)(r.bottom - r.top)));
+    const float cx = (float)r.right - 20.0f, cy = (float)(r.top + r.bottom) * 0.5f;
+    PointF tri[3] = { PointF(cx - 5.5f, cy - 3.0f), PointF(cx + 5.5f, cy - 3.0f), PointF(cx, cy + 4.0f) };
+    SolidBrush b(tc);
+    g.FillPolygon(&b, tri, 3);
+}
+
+// Bouton avec une petite icône (dessinée par ic) suivie du texte, le tout centré
+template <class F>
+static void DrawIconBtn(Graphics& g, int id, const wchar_t* text, F ic, int iconLeft = 0)   // 1 : logo collé à gauche ; 2 : texte centré dans le bouton, logo juste avant le texte   // iconLeft : logo collé à gauche, texte centré dans tout le bouton
+{
+    const RECT& r = *BtnRect(id);
+    DrawBtn(g, id, L"", 0);
+    const Color tc = IsEnabled(id) ? cText : Color(120, 255, 255, 255);
+    if (iconLeft) {
+        Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+        const float icx = iconLeft == 2 ? (float)(r.left + r.right) * 0.5f - TextW(g, text, 14, true) * 0.5f - 18.0f : (float)r.left + 24.0f;
+        ic(g, p, icx, (float)(r.top + r.bottom) * 0.5f);
+        Txt(g, text, 14, true, tc, RF(r), StringAlignmentCenter);
+        return;
+    }
+    const float tw = TextW(g, text, 14, true), total = 20.0f + 9.0f + tw;
+    const float x0 = (float)(r.left + r.right) * 0.5f - total * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
+    Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+    ic(g, p, x0 + 10.0f, cy);
+    Txt(g, text, 14, true, tc, RectF(x0 + 29.0f, (REAL)r.top, tw + 14.0f, (REAL)(r.bottom - r.top)));
+}
+
 static void DrawEqPanel(Graphics& g)
 {
-    Txt(g, TR(L"ÉGALISEUR"), 11, true, cMuted, RectF((REAL)kRcEqVox.left, (REAL)kRcEqVox.top - 20, 200, 16));
-    wchar_t info[96];
-    LONG fr = g_sp ? g_sp->speechFrames : 0;
-    if (!g_showCurve) {
-        if (fr < 20) StringCchCopyW(info, 96, TR(L"Courbe masquée : pas d'analyse"));
-        else         StringCchPrintfW(info, 96, TR(L"Voix mémorisée : %d s"), (int)(fr * EQ_FRAME_SEC));
+    const bool on = g_eqSlot >= 0 && g_sh && g_sh->slots[g_eqSlot].enabled;
+    FillRound(g, RF(kRcEqPanel), 22, Color(40, 255, 255, 255));
+    const REAL IL = (REAL)kRcEqPanel.left + 16.0f, IR = (REAL)kRcEqPanel.right - 16.0f;
+
+    // en-tête : logo, titre, message de la dernière action, pastille Activé / Désactivé
+    DrawEqLogoAt(g, IL + 22.0f, (float)kEqHdrY + 20.0f, 0.50f, on);
+    Txt(g, TR(kCardTitle[1]), 22, true, cText, RectF(IL + 56.0f, (REAL)kEqHdrY, 150.0f, 40.0f));
+    if (!g_eqNote.empty() && GetTickCount() - g_eqNoteTick < 5000) {
+        const REAL nx = IL + 214.0f;
+        Txt(g, g_eqNote.c_str(), 11, false, Color(255, 200, 204, 214), RectF(nx, (REAL)kEqHdrY, (REAL)kRcEqTog.left - 10.0f - nx, 40.0f), StringAlignmentNear, StringAlignmentCenter, true);
     }
-    else if (fr < 20) StringCchCopyW(info, 96, TR(L"Parle pour analyser ta voix"));
-    else              StringCchPrintfW(info, 96, TR(L"Voix analysée : %d s"), (int)(fr * EQ_FRAME_SEC));
-    if (!g_eqNote.empty() && GetTickCount() - g_eqNoteTick < 5000)   // message de la dernière action (5 s)
-        Txt(g, g_eqNote.c_str(), 11, false, Color(255, 200, 204, 214), RF(kRcEqInfo), StringAlignmentNear, StringAlignmentCenter, true);
-    else
-        Txt(g, info, 13, false, Color(255, 138, 145, 160), RF(kRcEqInfo));
-    {
+    {   // interrupteur Activé / Désactivé : le même que dans le De-esser
+        const bool en = IsEnabled(B_EQTOG), hot = en && g_hot == B_EQTOG, down = hot && g_down == B_EQTOG;
+        DrawSwitch(g, kRcEqTog, on, hot, down);
+    }
+    Pen dv(Color(55, 255, 255, 255), 1.0f);
+    g.DrawLine(&dv, IL, (REAL)kEqDivY1, IR, (REAL)kEqDivY1);
+    g.DrawLine(&dv, IL, (REAL)kEqDivY2, IR, (REAL)kEqDivY2);
+
+    // ligne 2 : « Afficher / Masquer la courbe »
+    DrawIconBtn(g, B_EQCURVE, g_showCurve ? TR(L"Masquer la courbe") : TR(L"Afficher la courbe"), [](Graphics& gg, Pen& p, float cx, float cy) {
+        PointF pts[7];   // petite onde
+        for (int i = 0; i < 7; ++i) { const float u = (float)i / 6.0f; pts[i] = PointF(cx - 9.0f + u * 18.0f, cy - sinf(u * 6.2831853f) * 5.0f); }
+        gg.DrawCurve(&p, pts, 7, 0.5f);
+    }, true);
+
+    if (g_showCurve) {
+        {   // S'écouter (comme dans l'onglet Micro)
+            const bool en = IsEnabled(B_LISTEN), hot = en && g_hot == B_LISTEN, down = hot && g_down == B_LISTEN;
+            Color fill = !en ? Color(24, 255, 255, 255)
+                       : g_listen ? (down ? Color(255, 20, 60, 38) : hot ? Color(255, 36, 96, 62) : Color(255, 28, 78, 50))
+                       : (down ? Color(70, 0, 0, 0) : hot ? Color(80, 255, 255, 255) : cCard);
+            FillRound(g, RF(kRcListen), 10, fill);
+            Txt(g, g_listen ? TR(L"S'écouter : activé") : TR(L"S'écouter : désactivé"), 14, true,
+                !en ? Color(120, 255, 255, 255) : g_listen ? cGreen : cText, RF(kRcListen), StringAlignmentCenter);
+        }
+        wchar_t info[96];
+        const LONG fr = g_sp ? g_sp->speechFrames : 0;
+        if (fr < 20) StringCchCopyW(info, 96, TR(L"Parle pour analyser ta voix"));
+        else         StringCchPrintfW(info, 96, TR(L"Voix analysée : %d s"), (int)(fr * EQ_FRAME_SEC));
+        Txt(g, info, 13, false, Color(255, 138, 145, 160), RectF((REAL)kRcEqInfo.left + 16.0f, (REAL)kRcEqInfo.top, (REAL)(kRcEqInfo.right - kRcEqInfo.left - 16), (REAL)(kRcEqInfo.bottom - kRcEqInfo.top)));
+        DrawBtn(g, B_EQFORGET, L"", 0);
+        Txt(g, TR(L"Oublier voix"), 11, false, IsEnabled(B_EQFORGET) ? cText : Color(120, 255, 255, 255), RF(kRcEqForget), StringAlignmentCenter);
+
+        // barre au-dessus de la courbe : profil vocal, profil micro, correction automatique
+        Txt(g, TR(L"Profil vocal"), 12, false, cMuted, RectF((REAL)kRcEqVox.left, (REAL)kEqBarY, 160.0f, 20.0f));
+        Txt(g, TR(L"Profil micro"), 12, false, cMuted, RectF((REAL)kRcEqProf.left, (REAL)kEqBarY, 160.0f, 20.0f));
+        Txt(g, TR(L"Correction automatique"), 12, false, cMuted, RectF((REAL)kRcAuto.left, (REAL)kEqBarY, 260.0f, 20.0f));
         wchar_t t[96];
         StringCchPrintfW(t, 96, TR(L"Voix : %s"), TR(kEqVoiceName[g_vox]));
-        DrawBtn(g, B_EQVOX, t, 0);
+        DrawEqDropdown(g, B_EQVOX, t, true);
         StringCchPrintfW(t, 96, TR(L"Micro : %s"), TR(kEqProfile[g_prof].name));
-        DrawBtn(g, B_EQPROF, t, 0);
-        // force de l'Auto-EQ (curseur horizontal 0..100 %)
+        DrawEqDropdown(g, B_EQPROF, t, true);
+        const Pen vd(Color(110, 184, 180, 214), 1.5f);
+        g.DrawLine(&vd, (REAL)kEqVDiv2, (REAL)kEqBarY + 4.0f, (REAL)kEqVDiv2, (REAL)kEqBarY + 54.0f);
+    }
+
+    if (g_showCurve) DrawBtn(g, B_AUTOEQ, L"Auto-EQ", 1);
+    if (g_showCurve) {   // force de l'Auto-EQ (curseur horizontal 0..100 %)
         const RECT& r = kRcEqStr;
         const bool hot = g_hot == B_EQSTR || g_dragStr;
-        FillRound(g, RF(r), 10, hot ? Color(80, 255, 255, 255) : cCard);
-        Txt(g, TR(L"Force Auto-EQ"), 13, false, cMuted, RectF((REAL)r.left + 12, (REAL)r.top, 112, (REAL)(r.bottom - r.top)));
-        const float x0 = StrX0(), x1 = StrX1(), cy = (r.top + r.bottom) * 0.5f;
+        wchar_t t[32];
+        Txt(g, TR(L"Force :"), 13, false, cMuted, RectF((REAL)r.left, (REAL)r.top, 54.0f, (REAL)(r.bottom - r.top)));
+        const float x0 = StrX0(), x1 = StrX1(), cy = (float)(r.top + r.bottom) * 0.5f;
         const float kx = x0 + (x1 - x0) * (float)g_auto / 100.0f;
         FillRound(g, RectF(x0, cy - 3.0f, x1 - x0, 6.0f), 3.0f, Color(70, 0, 0, 0));
         if (kx > x0 + 0.5f) FillRound(g, RectF(x0, cy - 3.0f, kx - x0, 6.0f), 3.0f, Color(255, 255, 255, 255));
-        SolidBrush kb(Color(255, 200, 204, 214)), cut(hot ? Color(80, 255, 255, 255) : cCard);
-        g.FillEllipse(&cut, kx - 10.0f, cy - 10.0f, 20.0f, 20.0f);
-        g.FillEllipse(&kb, kx - 7.0f, cy - 7.0f, 14.0f, 14.0f);
-        StringCchPrintfW(t, 96, L"%d %%", g_auto);
-        Txt(g, t, 13, true, cText, RectF(x1 + 8, (REAL)r.top, 50, (REAL)(r.bottom - r.top)), StringAlignmentFar);
+        SolidBrush kb(Color(255, 232, 232, 242));
+        const float kr = hot ? 9.5f : 8.5f;
+        g.FillEllipse(&kb, kx - kr, cy - kr, kr * 2.0f, kr * 2.0f);
+        StringCchPrintfW(t, 32, L"%d %%", g_auto);
+        Txt(g, t, 13, true, cText, RectF(x1 + 10.0f, (REAL)r.top, (REAL)r.right - x1 - 10.0f, (REAL)(r.bottom - r.top)), StringAlignmentFar);
     }
-    DrawBtn(g, B_AUTOEQ, L"Auto-EQ", 1);
-    DrawBtn(g, B_EQRESET, TR(L"EQ à zéro"), 0);
-    DrawBtn(g, B_EQFORGET, TR(L"Oublier voix"), 0);
-    {
-        std::wstring pl = g_presetCur.empty() ? L"Presets  ▾" : (TR(L"Preset : ") + g_presetCur + L"  ▾");
-        DrawBtn(g, B_PRESET, pl.c_str(), 0);
-        DrawBtn(g, B_PRESETSAVE, TR(L"Enregistrer"), 1);
-        DrawBtn(g, B_PRESETDEL, TR(L"Supprimer"), 2);
-        DrawBtn(g, B_EQCURVE, g_showCurve ? TR(L"Masquer la courbe") : TR(L"Afficher la courbe"), 0);
-    }
+
     if (g_showCurve) DrawEqGraph(g);
+
+    // presets : liste déroulante + corbeille
+    DrawEqDropdown(g, B_PRESET, g_presetCur.empty() ? TR(L"Presets") : g_presetCur.c_str());
+    {
+        DrawBtn(g, B_PRESETDEL, L"", 0);
+        const RECT& r = kRcPresetDel;
+        const Color tc = IsEnabled(B_PRESETDEL) ? cText : Color(120, 255, 255, 255);
+        const float cx = (float)(r.left + r.right) * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
+        Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+        g.DrawLine(&p, cx - 8.0f, cy - 5.0f, cx + 8.0f, cy - 5.0f);                                  // couvercle
+        PointF poignee[4] = { PointF(cx - 3.0f, cy - 5.0f), PointF(cx - 3.0f, cy - 8.0f), PointF(cx + 3.0f, cy - 8.0f), PointF(cx + 3.0f, cy - 5.0f) };
+        g.DrawLines(&p, poignee, 4);
+        PointF corps[4] = { PointF(cx - 6.0f, cy - 2.0f), PointF(cx - 5.0f, cy + 8.0f), PointF(cx + 5.0f, cy + 8.0f), PointF(cx + 6.0f, cy - 2.0f) };
+        g.DrawLines(&p, corps, 4);
+        g.DrawLine(&p, cx - 2.0f, cy + 1.0f, cx - 2.0f, cy + 5.0f);
+        g.DrawLine(&p, cx + 2.0f, cy + 1.0f, cx + 2.0f, cy + 5.0f);
+    }
+
     DrawEqSliders(g);
+
+    // Réinitialiser (EQ à zéro) / Enregistrer le preset
+    DrawIconBtn(g, B_EQRESET, TR(L"Réinitialiser"), [](Graphics& gg, Pen& p, float cx, float cy) {
+        DrawResetIcon(gg, p, cx, cy);
+    }, 2);
+    DrawIconBtn(g, B_PRESETSAVE, TR(L"Enregistrer le preset"), [](Graphics& gg, Pen& p, float cx, float cy) {
+        GraphicsPath path; RoundPath(path, RectF(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f), 2.5f);   // disquette
+        gg.DrawPath(&p, &path);
+        gg.DrawRectangle(&p, cx - 4.5f, cy - 8.0f, 9.0f, 5.0f);
+        gg.DrawRectangle(&p, cx - 5.0f, cy + 1.0f, 10.0f, 7.0f);
+    }, 2);
 }
 
 static std::wstring HotkeyText(UINT mods, UINT vk);
@@ -4217,11 +4628,10 @@ static void DrawSidebar(Graphics& g)
         Pen bd(Color(34, 255, 255, 255), 1.0f);
         g.DrawPath(&bd, &bp);
     }
-    {   // logo : une onde
-        static const float hs[9] = { 10, 20, 32, 18, 40, 24, 34, 16, 8 };
-        Pen lp(cYellow, 4.0f); lp.SetStartCap(LineCapRound); lp.SetEndCap(LineCapRound);
-        const float x0 = pr.X + 30.0f, cy = pr.Y + 46.0f;
-        for (int i = 0; i < 9; ++i) g.DrawLine(&lp, x0 + i * 8.0f, cy - hs[i] * 0.5f, x0 + i * 8.0f, cy + hs[i] * 0.5f);
+    {   // logo : l'onde fournie, centrée en haut de la carte des onglets
+        static Bitmap* bmp = LoadPngLogo(kLogoWavePng, sizeof(kLogoWavePng));
+        const float w = 140.0f, h = w * (float)kLogoWaveH / (float)kLogoWaveW;
+        DrawLogoImage(g, bmp, RectF(pr.X + (pr.Width - w) * 0.5f, pr.Y + 46.0f - h * 0.5f, w, h));
     }
     static const wchar_t* const kTabNames[4] = { L"Micro", L"Mixeur", L"Effets", L"Soundboard" };
     for (int t = 0; t < 4; ++t) {
@@ -4489,58 +4899,78 @@ static void DrawOrdPanel(Graphics& g)
     }
 }
 
+static const Color kSbPurple(255, 108, 76, 240), kSbPurpleHot(255, 138, 112, 255), kSbPurpleDown(255, 86, 58, 210), kSbLav(255, 196, 178, 255);   // accent de l'onglet Soundboard
 static void DrawSoundboard(Graphics& g)
 {
-    Txt(g, TR(L"SOUNDBOARD"), 11, true, cMuted, RectF((REAL)kRcSb.left, (REAL)kRcSb.top - 20, 300, 16));
-    Txt(g, TR(L"mp3 / wav · 10 s max"), 11, false, cMuted, RectF((REAL)kRcSb.right - 500, (REAL)kRcSb.top - 20, 500, 16), StringAlignmentFar);
-    FillRound(g, RF(kRcSb), 12, cCard);
-    for (int s = 0; s < SB_MAX_SOUNDS; ++s) {
-        if (SbVisPos(s) < 0) continue;
-        const RECT c = SbCell(s);
-        const RectF cf = RF(c);
-        const int base = B_SB + s * 8;
-        if (!g_sbe[s].used) {   // case vide : un clic ouvre l'import
-            const bool hot = g_hot == base + 4, down = hot && g_down == base + 4;
-            FillRound(g, cf, 8, down ? Color(14, 255, 255, 255) : hot ? Color(46, 255, 255, 255) : Color(16, 255, 255, 255));
+    const RectF card = RF(kRcSb);
+    FillRound(g, card, 22, Color(40, 255, 255, 255));   // même carte que les plugins de l'onglet « Micro »
+    const int nVis = SbVisCount();
+    {   // en-tête : logo onde + titre souligné à gauche, « Importer un son » à droite
+        static const float hs[5] = { 10, 22, 32, 20, 8 };
+        Pen lp(kSbLav, 3.0f); lp.SetStartCap(LineCapRound); lp.SetEndCap(LineCapRound);
+        const float x0 = card.X + 24.0f, cy = card.Y + 32.0f;
+        for (int i = 0; i < 5; ++i) g.DrawLine(&lp, x0 + i * 6.5f, cy - hs[i] * 0.5f, x0 + i * 6.5f, cy + hs[i] * 0.5f);
+        const wchar_t* title = TR(L"Soundboard");
+        Txt(g, title, 18, true, kSbLav, RectF(card.X + 66.0f, card.Y + 16.0f, 320.0f, 32.0f));
+        FillRound(g, RectF(card.X + 22.0f, card.Y + 54.0f, 44.0f + TextW(g, title, 18, true), 3.0f), 1.5f, kSbPurple);
+        const int fs = SbFreeSlot();
+        const RECT ir = SbImportR();
+        if (fs >= 0) {
+            const int ib = B_SB + fs * 8 + 4;
+            const bool hot = g_hot == ib, down = hot && g_down == ib;
+            FillRound(g, RF(ir), 18, down ? Color(16, 255, 255, 255) : hot ? Color(70, 255, 255, 255) : Color(28, 255, 255, 255));
             std::wstring t = L"+   " + std::wstring(TR(L"Importer un son"));
-            Txt(g, t.c_str(), 13, false, hot ? cText : Color(255, 176, 172, 208), cf, StringAlignmentCenter);
-            continue;
+            Txt(g, t.c_str(), 13, false, hot ? cText : Color(255, 214, 210, 236), RF(ir), StringAlignmentCenter);
         }
-        FillRound(g, cf, 8, Color(22, 255, 255, 255));
-        // bouton lecture (triangle)
+        Txt(g, TR(L"mp3 / wav · 10 s max"), 11, false, cMuted, RectF((REAL)ir.left - 316.0f, card.Y + 22.0f, 300.0f, 16.0f), StringAlignmentFar);
+    }
+    FillRound(g, RectF(card.X + 12.0f, card.Y + (REAL)kSbHdrH, (REAL)kSbCellW, (REAL)(8 + std::max(nVis, 1) * kSbRowH)), 16, Color(46, 0, 0, 0));   // fond des lignes
+    if (nVis == 0)
+        Txt(g, TR(L"Aucun son"), 13, false, cMuted, RectF(card.X + 12.0f, card.Y + (REAL)kSbHdrH + 4.0f, (REAL)kSbCellW, (REAL)kSbRowH), StringAlignmentCenter);
+    for (int s = 0; s < SB_MAX_SOUNDS; ++s) {
+        const int vp = SbVisPos(s);
+        if (vp < 0) continue;
+        const RECT c = SbCell(s);
+        const int base = B_SB + s * 8;
+        if (vp > 0) {   // fine séparation entre deux lignes
+            Pen sep(Color(22, 255, 255, 255), 1.0f);
+            g.DrawLine(&sep, (float)c.left + 10.0f, (float)c.top, (float)c.right - 10.0f, (float)c.top);
+        }
+        // bouton lecture : rond violet
         {
             const RECT pr = SbPlayR(c);
             const bool hot = g_hot == base, down = hot && g_down == base;
-            FillRound(g, RF(pr), 8, down ? Color(255, 205, 165, 80) : hot ? Color(255, 249, 214, 140) : cYellow);
+            SolidBrush pb(down ? Color(255, 205, 165, 80) : hot ? Color(255, 249, 214, 140) : cYellow);   // play / pause : jaune
+            g.FillEllipse(&pb, RF(pr));
             const float cx = (float)(pr.left + pr.right) * 0.5f + 1.0f, cy = (float)(pr.top + pr.bottom) * 0.5f;
-            SolidBrush tb(Color(255, 44, 38, 80));
+            SolidBrush tb(Color(255, 44, 38, 80));   // icône sombre sur le jaune
             if (SbIsPlaying(s)) {   // en lecture : logo Pause (deux barres)
                 g.FillRectangle(&tb, cx - 6.0f, cy - 6.0f, 4.0f, 12.0f);
                 g.FillRectangle(&tb, cx + 2.0f, cy - 6.0f, 4.0f, 12.0f);
             } else {                // logo Play (triangle)
-                PointF tri[3] = { PointF(cx - 4.5f, cy - 6.0f), PointF(cx - 4.5f, cy + 6.0f), PointF(cx + 6.0f, cy) };
+                PointF tri[3] = { PointF(cx - 4.5f, cy - 6.5f), PointF(cx - 4.5f, cy + 6.5f), PointF(cx + 6.5f, cy) };
                 g.FillPolygon(&tb, tri, 3);
             }
         }
         // nom
-        Txt(g, g_sbe[s].name, 14, false, cText, RectF((REAL)c.left + 42, (REAL)c.top, 378, (REAL)(c.bottom - c.top)));
+        Txt(g, g_sbe[s].name, 14, false, cText, RectF((REAL)c.left + 58, (REAL)c.top, 362, (REAL)(c.bottom - c.top)));
         // curseur de volume propre à ce son
         {
             const int vol = g_sb ? (int)g_sb->slot[s].volume : 100;
             const float x0 = (float)(c.left + kSbTrackX0), x1 = x0 + (float)kSbTrackW, my = (float)(c.top + c.bottom) * 0.5f;
             const bool hot = g_hot == base + 1 || g_dragSb == s;
-            Pen tr(Color(70, 255, 255, 255), 4.0f); tr.SetStartCap(LineCapRound); tr.SetEndCap(LineCapRound);
+            Pen tr(Color(46, 255, 255, 255), 5.0f); tr.SetStartCap(LineCapRound); tr.SetEndCap(LineCapRound);
             g.DrawLine(&tr, x0, my, x1, my);
             const float xv = x0 + (x1 - x0) * (float)vol / 100.0f;
             if (vol > 0) {
-                Pen fp(cYellow, 4.0f); fp.SetStartCap(LineCapRound); fp.SetEndCap(LineCapRound);
+                Pen fp(cYellow, 5.0f); fp.SetStartCap(LineCapRound); fp.SetEndCap(LineCapRound);
                 g.DrawLine(&fp, x0, my, xv, my);
             }
-            SolidBrush th(hot ? Color(255, 255, 255, 255) : cText);
-            g.FillEllipse(&th, xv - 7.0f, my - 7.0f, 14.0f, 14.0f);
+            SolidBrush th(hot ? Color(255, 255, 255, 255) : Color(255, 226, 218, 255));
+            g.FillEllipse(&th, xv - 8.0f, my - 8.0f, 16.0f, 16.0f);
             wchar_t pc[16];
             StringCchPrintfW(pc, 16, L"%d %%", vol);
-            Txt(g, pc, 12, true, cMuted, RectF((REAL)(c.left + kSbTrackX0 + kSbTrackW + 8), (REAL)c.top, 44, (REAL)(c.bottom - c.top)), StringAlignmentFar);
+            Txt(g, pc, 13, false, cText, RectF((REAL)(c.left + kSbTrackX0 + kSbTrackW + 8), (REAL)c.top, 50, (REAL)(c.bottom - c.top)), StringAlignmentFar);
         }
         // pitch (jaune = actif)
         {
@@ -4592,15 +5022,21 @@ static void DrawSoundboard(Graphics& g)
             if (hk.vk) { std::wstring t = HotkeyText(hk.mods, hk.vk); Txt(g, t.c_str(), 12, true, cText, RF(hr), StringAlignmentCenter); }
             else       Txt(g, TR(L"Raccourci"), 12, false, cMuted, RF(hr), StringAlignmentCenter);
         }
-        // retirer
+        // retirer : poubelle de l'égaliseur
         {
             const RECT dr = SbDelR(c);
             const bool hot = g_hot == base + 3, down = hot && g_down == base + 3;
-            FillRound(g, RF(dr), 8, down ? Color(24, 255, 255, 255) : hot ? Color(90, 255, 90, 90) : cCard);
+            FillRound(g, RF(dr), 8, down ? Color(24, 255, 255, 255) : hot ? Color(90, 255, 90, 90) : Color(0, 255, 255, 255));
+            const Color tc = hot ? Color(255, 255, 170, 170) : Color(255, 214, 210, 236);
             const float cx = (float)(dr.left + dr.right) * 0.5f, cy = (float)(dr.top + dr.bottom) * 0.5f;
-            Pen xp(hot ? Color(255, 255, 150, 150) : cMuted, 2.0f); xp.SetStartCap(LineCapRound); xp.SetEndCap(LineCapRound);
-            g.DrawLine(&xp, cx - 5, cy - 5, cx + 5, cy + 5);
-            g.DrawLine(&xp, cx - 5, cy + 5, cx + 5, cy - 5);
+            Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+            g.DrawLine(&p, cx - 8.0f, cy - 5.0f, cx + 8.0f, cy - 5.0f);                                  // couvercle
+            PointF poignee[4] = { PointF(cx - 3.0f, cy - 5.0f), PointF(cx - 3.0f, cy - 8.0f), PointF(cx + 3.0f, cy - 8.0f), PointF(cx + 3.0f, cy - 5.0f) };
+            g.DrawLines(&p, poignee, 4);
+            PointF corps[4] = { PointF(cx - 6.0f, cy - 2.0f), PointF(cx - 5.0f, cy + 8.0f), PointF(cx + 5.0f, cy + 8.0f), PointF(cx + 6.0f, cy - 2.0f) };
+            g.DrawLines(&p, corps, 4);
+            g.DrawLine(&p, cx - 2.0f, cy + 1.0f, cx - 2.0f, cy + 5.0f);
+            g.DrawLine(&p, cx + 2.0f, cy + 1.0f, cx + 2.0f, cy + 5.0f);
         }
     }
     {   // bouton « Enregistrer » sous la carte : enregistre ce que joue le PC ; recliquer pendant l'enregistrement le coupe
@@ -4626,6 +5062,7 @@ static void PaintAll(Graphics& g)
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
     DrawHeader(g);
     DrawSidebar(g);
+    DrawLang(g);
 
     static const int kMicCards[6] = { 0, 1, 6, 5, 8, 7 };   // Gain, Égaliseur, Compresseur / De-esser, Suppression du bruit, Noise Gate
     static const int kFxCards[5]  = { 4, 3, 2, 9, 10 };      // Pitch, Delay, Reverb / Mégaphone, Vibrato
@@ -4634,17 +5071,36 @@ static void PaintAll(Graphics& g)
     else if (g_tab == TAB_MIX) DrawMixPage(g);   // l'onglet « Mixeur » masque les cartes des autres onglets
     else if (g_tab == TAB_SB) DrawSoundboard(g);
     else if (g_tab == TAB_FX) {
-        Txt(g, TR(L"EFFETS"), 11, true, cMuted, RectF((REAL)kRcCard[4].left, (REAL)kRcCard[4].top - 20, 300, 16));
+        {   // titre + trait de la section ; le bouton « Ordre d'application » est juste SOUS le trait (identique dans « Micro »)
+            const float ly = (float)kRcOrdBtn.top - 8.0f;
+            Txt(g, TR(L"EFFETS"), 11, true, cMuted, RectF((REAL)kRcCard[4].left, ly - 8.0f, 300, 16));
+            const Pen ln(Color(60, 184, 180, 214), 1.0f);
+            const float lx = (float)kRcCard[4].left + TextW(g, TR(L"EFFETS"), 11, true) + 14.0f;
+            g.DrawLine(&ln, lx, ly, (float)kRcOrdBtn.right - 6.0f, ly);
+        }
         DrawBtn(g, B_ORDBTN, TR(L"Ordre d'application"), 0);
+        DrawChevron(g, (REAL)kRcOrdBtn.right - 18, (REAL)(kRcOrdBtn.top + kRcOrdBtn.bottom) / 2, true);
         for (int k : kFxCards) DrawCard(g, k);
     } else {
         // Plugins intégrés (traitement de la voix)
-        Txt(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true, cMuted, RectF((REAL)kRcCard[0].left, (REAL)kRcCard[0].top - 20, 300, 16));
+        {   // titre + trait de la section ; le bouton « Ordre d'application » est juste SOUS le trait (identique dans « Effets »)
+            const float ly = (float)kRcOrdBtn.top - 8.0f;
+            Txt(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true, cMuted, RectF((REAL)kRcCard[0].left, ly - 8.0f, 300, 16));
+            const Pen ln(Color(60, 184, 180, 214), 1.0f);
+            const float lx = (float)kRcCard[0].left + TextW(g, TR(L"TRAITEMENT DE LA VOIX"), 11, true) + 14.0f;
+            g.DrawLine(&ln, lx, ly, (float)kRcOrdBtn.right - 6.0f, ly);
+        }
         DrawBtn(g, B_ORDBTN, TR(L"Ordre d'application"), 0);
+        DrawChevron(g, (REAL)kRcOrdBtn.right - 18, (REAL)(kRcOrdBtn.top + kRcOrdBtn.bottom) / 2, true);
         for (int k : kMicCards) DrawCard(g, k);
 
         // Plugins ajoutés à la main
         Txt(g, TR(L"PLUGINS AJOUTÉS (.dll)"), 11, true, cMuted, RectF((REAL)kRcList.left, (REAL)kRcList.top - 20, 300, 16));
+        {
+            const Pen ln(Color(60, 184, 180, 214), 1.0f);
+            const float lx = (float)kRcList.left + TextW(g, TR(L"PLUGINS AJOUTÉS (.dll)"), 11, true) + 14.0f, ly = (float)kRcList.top - 12.0f;
+            g.DrawLine(&ln, lx, ly, (float)kRcList.right - 6.0f, ly);
+        }
         FillRound(g, RF(kRcList), 12, cCard);
         if (g_manual.empty()) {
             Txt(g, TR(L"Aucun plugin ajouté."), 13, false, Color(255, 176, 172, 208), RF(kRcList), StringAlignmentCenter);
@@ -4668,9 +5124,11 @@ static void PaintAll(Graphics& g)
             g.Restore(st);
         }
         DrawBtn(g, B_ADD, TR(L"Ajouter un plugin"), 3);
-        DrawBtn(g, B_OPEN, TR(L"Ouvrir"), 0);
-        DrawBtn(g, B_TOGGLE, L"On / Off", 0);
-        DrawBtn(g, B_REMOVE, TR(L"Retirer"), 2);
+        if (!g_manual.empty()) {   // visibles seulement si un plugin a été ajouté
+            DrawBtn(g, B_OPEN, TR(L"Ouvrir"), 0);
+            DrawBtn(g, B_TOGGLE, L"On / Off", 0);
+            DrawBtn(g, B_REMOVE, TR(L"Retirer"), 2);
+        }
     }
 
     // (plus de texte d'état sous les plugins intégrés ; les messages restent dans spectrapo.log)
@@ -5279,6 +5737,29 @@ static void PresetMenu()
     SetEqNote(L"Preset « %s » appliqué.", g_presetCur.c_str());
 }
 
+static POINT MenuPtBelow(const RECT& r)
+{
+    POINT pt = { (LONG)(g_ox + kSideW * g_s + r.left * g_s), (LONG)(g_oy + ((r.bottom + kShiftY) * g_s) + 4) };
+    ClientToScreen(g_hwnd, &pt);
+    return pt;
+}
+static void VoiceMenu()   // liste déroulante « Voix »
+{
+    std::vector<OwnerItem> items;
+    for (int i = 0; i < EQ_NVOICES; ++i) items.push_back({ TR(kEqVoiceName[i]), i == g_vox, false });
+    const int idx = ShowDarkMenu(items, MenuPtBelow(kRcEqVox));
+    if (idx < 0 || idx >= EQ_NVOICES) return;
+    g_vox = idx; EqComputeRef(g_vox, g_prof, g_ref); SaveEqPrefs(); Redraw();
+}
+static void ProfileMenu()   // liste déroulante « Micro »
+{
+    std::vector<OwnerItem> items;
+    for (int i = 0; i < EQ_NPROFILES; ++i) items.push_back({ TR(kEqProfile[i].name), i == g_prof, false });
+    const int idx = ShowDarkMenu(items, MenuPtBelow(kRcEqProf));
+    if (idx < 0 || idx >= EQ_NPROFILES) return;
+    g_prof = idx; EqComputeRef(g_vox, g_prof, g_ref); SaveEqPrefs(); Redraw();
+}
+
 static void DeletePresetUi()
 {
     if (g_presetCur.empty()) return;
@@ -5378,7 +5859,7 @@ static void PickLanguage()
     std::vector<OwnerItem> items;
     const int cur = SpectrLangGet();
     for (int k = 0; k < SPL_COUNT; ++k) items.push_back({ kSpectrLangNames[k], k == cur, false });
-    POINT pt = { (LONG)(g_ox + kSideW * g_s + kRcLang.left * g_s), (LONG)(g_oy + ((kRcLang.bottom + kShiftY) * g_s) + 4) };
+    POINT pt = { (LONG)(g_ox + (kSideW + kRcLang.left) * g_s), (LONG)(g_oy + ((kRcLang.top + kShiftY) * g_s) + 4) };
     ClientToScreen(g_hwnd, &pt);
     int idx = ShowDarkMenu(items, pt);
     if (idx < 0 || idx >= SPL_COUNT || idx == cur) return;
@@ -5914,8 +6395,8 @@ static void Activate(int id)
     case B_AUTOEQ:    AutoEq(); break;
     case B_EQRESET:   ResetEq(); break;
     case B_EQFORGET:  ForgetVoice(); break;
-    case B_EQVOX:     CycleVoice(); break;
-    case B_EQPROF:    CycleProfile(); break;
+    case B_EQVOX:     VoiceMenu(); break;
+    case B_EQPROF:    ProfileMenu(); break;
     case B_PRESET:    PresetMenu(); break;
     case B_PRESETSAVE: SavePresetUi(); break;
     case B_PRESETDEL: DeletePresetUi(); break;
@@ -6020,11 +6501,15 @@ static void OnCreate(HWND hwnd)
         EnsureBuiltin(L"deesser.dll", g_desSlot, IsDesPath, 4);
         if (desNew && g_desSlot >= 0) {
             g_sh->slots[g_desSlot].enabled = 0;
+            g_sh->slots[g_desSlot].params[0] = -40.0f;     // Seuil
+            g_sh->slots[g_desSlot].params[1] = 5300.0f;    // Fréquence de coupure
+            g_sh->slots[g_desSlot].params[2] = 12.0f;      // Réduction max
             int target = -1;
             for (int sl : { g_pitSlot, g_delSlot, g_revSlot })
                 if (sl >= 0 && sl < g_desSlot && (target < 0 || sl < target)) target = sl;
             if (target >= 0) { MoveSlot(g_desSlot, target); RefreshList(); }
         }
+        if (g_desSlot >= 0 && g_sh->slots[g_desSlot].params[2] > 12.0f) g_sh->slots[g_desSlot].params[2] = 12.0f;   // « Réduction max » : 12 dB au maximum
         if (g_desSlot >= 0) g_sh->slots[g_desSlot].params[3] = 0.0f;   // l'écoute de la bande n'est jamais gardée
         if (g_desSlot >= 0) g_sh->slots[g_desSlot].params[4] = 0.0f;   // fenêtre fermée : pas de mesure
     }
