@@ -2279,8 +2279,8 @@ static void Layout(float lw, float lh)
             P(kRcDTog, cCr - 28 - 68, kTop + 22, cCr - 28, kTop + 56);   // interrupteur en haut à droite de la carte (même taille que celui de l'égaliseur)
             P(kRcDDef, cCl + 16, kTop + ch - 66, cCr - 16, kTop + ch - 16);
         }
-        if (g_detail == 6 || g_detail == 7) {   // Compresseur / Noise Gate : comme le De-esser (grande carte, 5 réglages côte à côte, puis les graphiques)
-            const int top = kTop, cb = kTop + 236, np = 5, cw = (cCr - 24 - 56) / np;
+        if (g_detail == 6 || g_detail == 7 || g_detail == 8) {   // Compresseur / Noise Gate / Suppression du bruit : comme le De-esser (grande carte, réglages côte à côte, puis les graphiques)
+            const int top = kTop, cb = kTop + 236, np = g_detail == 8 ? 3 : 5, cw = (cCr - 24 - 56) / np;
             P(kRcCard[g_detail], 24, top, cCr, cb);
             for (int i = 0; i < np; ++i) P(kRcPar[i], 24 + 28 + i * cw, top + 60, 24 + 28 + (i + 1) * cw, cb);
             P(kRcDTog, cCr - 28 - 68, top + 28, cCr - 28, top + 62);
@@ -3983,6 +3983,38 @@ static void DrawDesGraph(Graphics& g)
     }
 }
 
+// Icône « Réinitialiser » (deux flèches courbes) : la même pour l'égaliseur et pour « Valeurs par défaut » de tous les plugins
+static void DrawResetIcon(Graphics& gg, Pen& p, float cx, float cy)
+{
+        // deux grosses flèches courbes en contour (symbole « actualiser »), la 2e est la 1re tournée de 180°
+        const float rm = 8.0f, hw = 1.8f, hh = 3.7f;
+        auto pt = [&](float r, float deg) { const float a = deg * 0.0174532925f; return PointF(cx + r * cosf(a), cy + r * sinf(a)); };
+        for (int k = 0; k < 2; ++k) {
+            const float o = 180.0f * (float)k;
+            std::vector<PointF> v;
+            for (float d = -25.0f; d >= -150.0f; d -= 5.0f) v.push_back(pt(rm + hw, d + o));   // bord extérieur
+            v.push_back(pt(rm + hh, -150.0f + o));
+            v.push_back(pt(rm, -180.0f + o));                                                   // pointe
+            v.push_back(pt(rm - hh, -150.0f + o));
+            for (float d = -150.0f; d <= -25.0f; d += 5.0f) v.push_back(pt(rm - hw, d + o));   // bord intérieur
+            gg.DrawPolygon(&p, v.data(), (INT)v.size());
+        }
+}
+
+// Bouton « Valeurs par défaut » (vue « paramètres ») : icône + texte, comme « Réinitialiser » de l'égaliseur
+static void DrawDefBtn(Graphics& g)
+{
+    const RECT& r = kRcDDef;
+    DrawBtn(g, B_DDEF, L"", 0);
+    const Color tc = IsEnabled(B_DDEF) ? cText : Color(120, 255, 255, 255);
+    const wchar_t* lab = TR(L"Valeurs par défaut");
+    const float tw = TextW(g, lab, 14, true), total = 20.0f + 9.0f + tw;
+    const float x0 = (float)(r.left + r.right) * 0.5f - total * 0.5f, cy = (float)(r.top + r.bottom) * 0.5f;
+    Pen p(tc, 1.8f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); p.SetLineJoin(LineJoinRound);
+    DrawResetIcon(g, p, x0 + 10.0f, cy);
+    Txt(g, lab, 14, true, tc, RectF(x0 + 29.0f, (REAL)r.top, tw + 14.0f, (REAL)(r.bottom - r.top)));
+}
+
 // Interrupteur commun (De-esser, Égaliseur, Gain) : piste violette + rond jaune quand c'est actif
 static void DrawSwitch(Graphics& g, const RECT& r, bool on, bool hot, bool down)
 {
@@ -4028,11 +4060,11 @@ static void DrawParamsPanel(Graphics& g, int k)
     FillRound(g, rc, 22, Color(40, 255, 255, 255));
     if (k == 5) DrawDesLogoAt(g, rc.X + 58.0f, rc.Y + 45.0f, 1.7f, on);
     else {   // logos du Compresseur / Noise Gate : les mêmes que sur les cartes, agrandis
-        int* px = k == 6 ? &kCompCx : &kNgCx; int* py = k == 6 ? &kCompCy : &kNgCy;
+        int* px = k == 6 ? &kCompCx : k == 7 ? &kNgCx : &kNsCx; int* py = k == 6 ? &kCompCy : k == 7 ? &kNgCy : &kNsCy;
         const int sx = *px, sy = *py; *px = 0; *py = 0;
         GraphicsState ls = g.Save();
         g.TranslateTransform(rc.X + 58.0f, rc.Y + 45.0f); g.ScaleTransform(1.5f, 1.5f);
-        if (k == 6) DrawCompButton(g); else DrawNgButton(g);
+        if (k == 6) DrawCompButton(g); else if (k == 7) DrawNgButton(g); else DrawNsButton(g);
         g.Restore(ls); *px = sx; *py = sy;
     }
     Txt(g, TR(kCardTitle[k]), 24, true, cText, RectF(rc.X + 112.0f, rc.Y + 22.0f, 420.0f, 46.0f), StringAlignmentNear, StringAlignmentCenter);
@@ -4125,16 +4157,6 @@ static void DrawGainPanel(Graphics& g)
         if (unit[0]) Txt(g, unit, 20, true, dim, RectF(xs + wn + 10.0f, rr.Y + 142.0f, wu + 40.0f, 40.0f));
     }
     DrawSwitch(g, kRcDTog, on, g_hot == B_DTOG, g_hot == B_DTOG && g_down == B_DTOG);
-    {   // « Valeurs par défaut » avec une flèche circulaire
-        const RECT& r = kRcDDef;
-        const bool en = IsEnabled(B_DDEF), hot = en && g_hot == B_DDEF, down = hot && g_down == B_DDEF;
-        FillRound(g, RF(r), 14, down ? Color(24, 255, 255, 255) : hot ? Color(80, 255, 255, 255) : cCard);
-        const wchar_t* lab = TR(L"Valeurs par défaut");
-        const float wt = TextW(g, lab, 14, true), tot = 26.0f + 12.0f + wt;
-        const float cy = (float)(r.top + r.bottom) * 0.5f, x = (float)(r.left + r.right) * 0.5f - tot * 0.5f;
-        DrawDesLogoAt(g, x + 13.0f, cy, 0.6f, true);   // logo fourni (photo 2)
-        Txt(g, lab, 14, true, cText, RectF(x + 38.0f, (REAL)r.top, wt + 40.0f, (REAL)(r.bottom - r.top)));
-    }
 }
 
 // Vue « paramètres » : carte résumé + boutons à droite, curseurs à gauche (l'égaliseur affiche son panneau à la place des curseurs)
@@ -4144,7 +4166,7 @@ static void DrawDetail(Graphics& g)
     const int slot = *BuiltinSlotVar(k);
     const bool on = slot >= 0 && g_sh && g_sh->slots[slot].enabled;
     int n = 0; const ParDesc* d = DetailPars(k, &n);
-    if (k == 5 || k == 6 || k == 7) DrawParamsPanel(g, k);   // De-esser, Compresseur, Noise Gate : une grande carte (logo, titre, interrupteur, réglages côte à côte)
+    if (k == 5 || k == 6 || k == 7 || k == 8) DrawParamsPanel(g, k);   // De-esser, Compresseur, Noise Gate : une grande carte (logo, titre, interrupteur, réglages côte à côte)
     else if (k == 0) DrawGainPanel(g);   // Gain : grande carte (logo, titre, valeur, curseur) + carte à droite (valeur, interrupteur, valeurs par défaut)
     else {
         if (k != 1) DrawCard(g, k);   // égaliseur : plus de carte résumé à droite
@@ -4159,7 +4181,7 @@ static void DrawDetail(Graphics& g)
         t += L" : " + HotkeyText(g_hk[hk].mods, g_hk[hk].vk);
         DrawBtn(g, h == 0 ? B_DHK0 : B_DHK1, t.c_str(), 0);
     }
-    if (n > 0 && k != 0) DrawBtn(g, B_DDEF, TR(L"Valeurs par défaut"), 0);   // (le Gain dessine le sien)
+    if (n > 0) DrawDefBtn(g);   // « Valeurs par défaut » avec l'icône « Réinitialiser »
     if (k == 6) DrawCompGraphs(g);        // Compresseur : courbe + réponse dans le temps
     else if (k == 7) DrawGateGraphs(g);   // Noise Gate : courbe + réponse dans le temps
     else if (k == 5) DrawDesGraph(g);     // De-esser : spectre de la voix avant / après
@@ -4457,19 +4479,7 @@ static void DrawEqPanel(Graphics& g)
 
     // Réinitialiser (EQ à zéro) / Enregistrer le preset
     DrawIconBtn(g, B_EQRESET, TR(L"Réinitialiser"), [](Graphics& gg, Pen& p, float cx, float cy) {
-        // deux grosses flèches courbes en contour (symbole « actualiser »), la 2e est la 1re tournée de 180°
-        const float rm = 8.0f, hw = 1.8f, hh = 3.7f;
-        auto pt = [&](float r, float deg) { const float a = deg * 0.0174532925f; return PointF(cx + r * cosf(a), cy + r * sinf(a)); };
-        for (int k = 0; k < 2; ++k) {
-            const float o = 180.0f * (float)k;
-            std::vector<PointF> v;
-            for (float d = -25.0f; d >= -150.0f; d -= 5.0f) v.push_back(pt(rm + hw, d + o));   // bord extérieur
-            v.push_back(pt(rm + hh, -150.0f + o));
-            v.push_back(pt(rm, -180.0f + o));                                                   // pointe
-            v.push_back(pt(rm - hh, -150.0f + o));
-            for (float d = -150.0f; d <= -25.0f; d += 5.0f) v.push_back(pt(rm - hw, d + o));   // bord intérieur
-            gg.DrawPolygon(&p, v.data(), (INT)v.size());
-        }
+        DrawResetIcon(gg, p, cx, cy);
     }, 2);
     DrawIconBtn(g, B_PRESETSAVE, TR(L"Enregistrer le preset"), [](Graphics& gg, Pen& p, float cx, float cy) {
         GraphicsPath path; RoundPath(path, RectF(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f), 2.5f);   // disquette
