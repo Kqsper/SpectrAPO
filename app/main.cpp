@@ -2076,7 +2076,7 @@ static const ParDesc kParGain[] = { { 0, L"Gain", -20.0f, 20.0f, 0.5f, 0.0f, F_D
 static const ParDesc kParRev[]  = { { 0, L"Mix", 0, 100, 1, 35, F_PCT }, { 1, L"Taille", 0, 100, 1, 50, F_PCT }, { 2, L"Amortissement", 0, 100, 1, 10, F_PCT }, { 3, L"Pré-délai", 0, 100, 1, 0, F_MS } };
 static const ParDesc kParDel[]  = { { 0, L"Mix", 0, 100, 1, 25, F_PCT }, { 1, L"Temps", 20, 1000, 1, 230, F_MS }, { 2, L"Répétitions", 0, 90, 1, 35, F_PCT }, { 3, L"Amortissement", 0, 100, 1, 40, F_PCT } };
 static const ParDesc kParPit[]  = { { 0, L"Voix grave", 0, 100, 1, 50, F_STLOW }, { 1, L"Voix aiguë", 0, 100, 1, 50, F_STHIGH } };
-static const ParDesc kParDes[]  = { { 0, L"Seuil", -70, -10, 1, -40, F_DB }, { 1, L"Fréquence de coupure", 4000, 10000, 100, 5000, F_KHZ }, { 2, L"Réduction max", 0, 12, 1, 8, F_DB } };   // 100 % du curseur = 12 dB
+static const ParDesc kParDes[]  = { { 0, L"Seuil", -70, -10, 1, -40, F_DB }, { 1, L"Fréquence de coupure", 4000, 10000, 100, 5300, F_KHZ }, { 2, L"Réduction max", 0, 12, 1, 12, F_DB } };   // 100 % du curseur = 12 dB
 static const ParDesc kParComp[] = { { 0, L"Seuil", COMP_THR_MIN, COMP_THR_MAX, 1, COMP_DEF_THR, F_DB }, { 1, L"Ratio", COMP_RATIO_MIN, COMP_RATIO_MAX, 0.5f, COMP_DEF_RATIO, F_RATIO },
                                     { 2, L"Attaque", COMP_ATT_MIN, COMP_ATT_MAX, 1, COMP_DEF_ATT, F_MS }, { 3, L"Relâchement", COMP_REL_MIN, COMP_REL_MAX, 5, COMP_DEF_REL, F_MS },
                                     { 4, L"Gain de sortie", COMP_MK_MIN, COMP_MK_MAX, 0.5f, COMP_DEF_MK, F_PLUSDB1 } };
@@ -6385,6 +6385,9 @@ static void OnCreate(HWND hwnd)
         EnsureBuiltin(L"deesser.dll", g_desSlot, IsDesPath, 4);
         if (desNew && g_desSlot >= 0) {
             g_sh->slots[g_desSlot].enabled = 0;
+            g_sh->slots[g_desSlot].params[0] = -40.0f;     // Seuil
+            g_sh->slots[g_desSlot].params[1] = 5300.0f;    // Fréquence de coupure
+            g_sh->slots[g_desSlot].params[2] = 12.0f;      // Réduction max
             int target = -1;
             for (int sl : { g_pitSlot, g_delSlot, g_revSlot })
                 if (sl >= 0 && sl < g_desSlot && (target < 0 || sl < target)) target = sl;
