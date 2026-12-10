@@ -255,7 +255,7 @@ static const SpectrTrRow kAppTr[] = {
     { L"Importer un son (.mp3 / .wav)", L"Import a sound (.mp3 / .wav)", L"Importar un sonido (.mp3 / .wav)", L"Sound importieren (.mp3 / .wav)" },
     { L"Seuls les fichiers .mp3 et .wav sont acceptés.", L"Only .mp3 and .wav files are accepted.", L"Solo se aceptan archivos .mp3 y .wav.", L"Nur .mp3- und .wav-Dateien werden akzeptiert." },
     { L"Impossible de lire ce fichier MP3.", L"This MP3 file cannot be read.", L"No se puede leer este archivo MP3.", L"Diese MP3-Datei kann nicht gelesen werden." },
-    { L"Ce son est trop long (maximum : 60 secondes).", L"This sound is too long (maximum: 60 seconds).", L"Este sonido es demasiado largo (máximo: 60 segundos).", L"Dieser Sound ist zu lang (Maximum: 60 Sekunden)." },
+    { L"Ce son est trop long (maximum : 120 secondes).", L"This sound is too long (maximum: 120 seconds).", L"Este sonido es demasiado largo (máximo: 120 segundos).", L"Dieser Sound ist zu lang (Maximum: 120 Sekunden)." },
     { L"Raccourci du son 1", L"Sound 1 shortcut", L"Atajo del sonido 1", L"Hotkey für Sound 1" },
     { L"du son 1", L"sound 1", L"del sonido 1", L"Sound 1" },
     { L"Raccourci du son 2", L"Sound 2 shortcut", L"Atajo del sonido 2", L"Hotkey für Sound 2" },

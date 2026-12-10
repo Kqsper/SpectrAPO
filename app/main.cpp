@@ -1212,7 +1212,7 @@ static void UpdateApoIfNeeded()
 }
 
 // ---------------------------------------------------------------------------
-// Soundboard : jusqu'à 15 sons .mp3 / .wav de 60 s maximum chacun.
+// Soundboard : jusqu'à 15 sons .mp3 / .wav de 120 s maximum chacun.
 //  - chaque son est décodé (Media Foundation) en mono 48 kHz 16 bits dans sounds.bin (mémoire partagée) ;
 //  - l'APO (SpectrAPO_APO.dll, dans audiodg.exe) les mélange dans le micro APRÈS tous les plugins : ils passent donc par le micro
 //    sans être modifiés par les effets de voix ;
@@ -1406,7 +1406,7 @@ static bool SbImport(int s, const wchar_t* path)
     std::vector<int16_t> pcm;
     int err = SBERR_NONE;
     if (!SbDecode(path, pcm, &err)) {
-        SbWarn(err == SBERR_TOOLONG ? TR(L"Ce son est trop long (maximum : 60 secondes).") : TR(L"Impossible de lire ce fichier MP3."));
+        SbWarn(err == SBERR_TOOLONG ? TR(L"Ce son est trop long (maximum : 120 secondes).") : TR(L"Impossible de lire ce fichier MP3."));
         SpectrAPOLog(L"APP", L"Soundboard : import refusé (%s) : %s", err == SBERR_TOOLONG ? L"trop long" : L"illisible", path);
         return false;
     }
