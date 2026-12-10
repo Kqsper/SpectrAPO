@@ -99,11 +99,13 @@ enum { HK_GAIN = 0, HK_REV, HK_DEL, HK_PITL, HK_PITH, HK_MEG, HK_VIB, HK_SND0, H
 struct Hotkey { UINT mods, vk; bool reg, bare, susp; };   // bare : touche « de saisie » (sans Ctrl / Alt / Win) ; susp : désenregistrée temporairement pendant une saisie de texte           // vk = 0 : aucun raccourci
 static Hotkey g_hk[HK_COUNT] = {};
 static const wchar_t* const kHkRegName[HK_COUNT] = { L"GainHotkey", L"ReverbHotkey", L"DelayHotkey", L"PitchLowHotkey", L"PitchHighHotkey", L"MegaphoneHotkey", L"VibratoHotkey",
-    L"Sound0Hotkey", L"Sound1Hotkey", L"Sound2Hotkey", L"Sound3Hotkey", L"Sound4Hotkey", L"Sound5Hotkey", L"Sound6Hotkey", L"Sound7Hotkey", L"Sound8Hotkey", L"Sound9Hotkey" };   // HKLM\\SOFTWARE\\SpectrAPO
+    L"Sound0Hotkey", L"Sound1Hotkey", L"Sound2Hotkey", L"Sound3Hotkey", L"Sound4Hotkey", L"Sound5Hotkey", L"Sound6Hotkey", L"Sound7Hotkey", L"Sound8Hotkey", L"Sound9Hotkey", L"Sound10Hotkey", L"Sound11Hotkey", L"Sound12Hotkey", L"Sound13Hotkey", L"Sound14Hotkey" };   // HKLM\\SOFTWARE\\SpectrAPO
 static const wchar_t* const kHkTitle[HK_COUNT]   = { L"Raccourci du gain", L"Raccourci de la reverb", L"Raccourci du delay", L"Raccourci de la voix grave (Pitch)", L"Raccourci de la voix aiguë (Pitch)", L"Raccourci du mégaphone", L"Raccourci du vibrato",
-    L"Raccourci du son 1", L"Raccourci du son 2", L"Raccourci du son 3", L"Raccourci du son 4", L"Raccourci du son 5", L"Raccourci du son 6", L"Raccourci du son 7", L"Raccourci du son 8", L"Raccourci du son 9", L"Raccourci du son 10" };
+    L"Raccourci du son 1", L"Raccourci du son 2", L"Raccourci du son 3", L"Raccourci du son 4", L"Raccourci du son 5", L"Raccourci du son 6", L"Raccourci du son 7", L"Raccourci du son 8", L"Raccourci du son 9", L"Raccourci du son 10",
+    L"Raccourci du son 11", L"Raccourci du son 12", L"Raccourci du son 13", L"Raccourci du son 14", L"Raccourci du son 15" };
 static const wchar_t* const kHkOf[HK_COUNT]      = { L"du gain", L"de la reverb", L"du delay", L"de la voix grave", L"de la voix aiguë", L"du mégaphone", L"du vibrato",
-    L"du son 1", L"du son 2", L"du son 3", L"du son 4", L"du son 5", L"du son 6", L"du son 7", L"du son 8", L"du son 9", L"du son 10" };
+    L"du son 1", L"du son 2", L"du son 3", L"du son 4", L"du son 5", L"du son 6", L"du son 7", L"du son 8", L"du son 9", L"du son 10",
+    L"du son 11", L"du son 12", L"du son 13", L"du son 14", L"du son 15" };
 static std::vector<int> g_manual;   // indices de slots des plugins ajoutés à la main
 static int  g_gainSlot = -1;        // slot du plugin intégré gain.dll
 static int  g_eqSlot = -1;          // slot du plugin intégré equalizer.dll
@@ -1210,7 +1212,7 @@ static void UpdateApoIfNeeded()
 }
 
 // ---------------------------------------------------------------------------
-// Soundboard : jusqu'à 10 sons .mp3 de 10 s maximum.
+// Soundboard : jusqu'à 15 sons .mp3 / .wav de 60 s maximum chacun.
 //  - chaque son est décodé (Media Foundation) en mono 48 kHz 16 bits dans sounds.bin (mémoire partagée) ;
 //  - l'APO (SpectrAPO_APO.dll, dans audiodg.exe) les mélange dans le micro APRÈS tous les plugins : ils passent donc par le micro
 //    sans être modifiés par les effets de voix ;
@@ -1257,7 +1259,7 @@ static bool SbOpenShared()
     return true;
 }
 
-// Décode un .mp3 en mono 48 kHz 16 bits. Refuse les fichiers de plus de 10 s.
+// Décode un .mp3 en mono 48 kHz 16 bits. Refuse les fichiers de plus de SB_MAX_SECONDS secondes.
 static bool SbDecode(const wchar_t* path, std::vector<int16_t>& out, int* err)
 {
     *err = SBERR_UNREADABLE;
@@ -1346,7 +1348,7 @@ static bool SbDecode(const wchar_t* path, std::vector<int16_t>& out, int* err)
         if (v > 1.0f) v = 1.0f; else if (v < -1.0f) v = -1.0f;
         out[i] = (int16_t)lroundf(v * 32767.0f);
     }
-    const size_t fade = std::min<size_t>(96, n);   // 2 ms de fondu à la fin : pas de « clic » si le son est coupé à 10 s
+    const size_t fade = std::min<size_t>(96, n);   // 2 ms de fondu à la fin : pas de « clic » si le son est coupé à la durée maximale
     for (size_t i = 0; i < fade; ++i) out[n - 1 - i] = (int16_t)((float)out[n - 1 - i] * ((float)i / (float)fade));
     *err = SBERR_NONE;
     return true;
@@ -1404,7 +1406,7 @@ static bool SbImport(int s, const wchar_t* path)
     std::vector<int16_t> pcm;
     int err = SBERR_NONE;
     if (!SbDecode(path, pcm, &err)) {
-        SbWarn(err == SBERR_TOOLONG ? TR(L"Ce son dure plus de 10 secondes (maximum : 10 s).") : TR(L"Impossible de lire ce fichier MP3."));
+        SbWarn(err == SBERR_TOOLONG ? TR(L"Ce son est trop long (maximum : 60 secondes).") : TR(L"Impossible de lire ce fichier MP3."));
         SpectrAPOLog(L"APP", L"Soundboard : import refusé (%s) : %s", err == SBERR_TOOLONG ? L"trop long" : L"illisible", path);
         return false;
     }
@@ -1555,7 +1557,7 @@ static void SbRecordDone()
     if (g_recErr != 0 || g_recPcm.empty()) { SbWarn(TR(L"Impossible d'enregistrer le son du PC (sortie audio indisponible).")); Redraw(); return; }
     int s = -1;
     for (int i = 0; i < SB_MAX_SOUNDS; ++i) if (!g_sbe[i].used) { s = i; break; }
-    if (s < 0) { SbWarn(TR(L"Nombre maximum de sons atteint (10).")); Redraw(); return; }
+    if (s < 0) { SbWarn(TR(L"Nombre maximum de sons atteint (15).")); Redraw(); return; }
     int num = 1;
     for (;; ++num) {   // plus petit numéro libre : « Enregistrement 1 », « Enregistrement 2 »...
         wchar_t nm[64]; StringCchPrintfW(nm, 64, L"%s %d", TR(L"Enregistrement"), num);
@@ -1903,7 +1905,7 @@ static bool PtIn(const RECT& r, int x, int y) { return x >= r.left && x < r.righ
 static RectF RF(const RECT& r) { return RectF((REAL)r.left, (REAL)r.top, (REAL)(r.right - r.left), (REAL)(r.bottom - r.top)); }
 
 static void ToLogical(int px, int py, int* x, int* y);
-// ---- Soundboard : carte sous les plugins ajoutés, 10 cases (2 colonnes x 5 lignes) ----
+// ---- Soundboard : carte sous les plugins ajoutés, 15 cases maximum (une par ligne) ----
 static RECT kRcSbRec;                                      // bouton « Enregistrer » sous la carte Soundboard
 static RECT kRcSb;                                         // carte Soundboard (placée par Layout)
 static int  g_dragSb = -1;                                 // curseur de volume en cours de glissement (case)
@@ -4922,7 +4924,7 @@ static void DrawSoundboard(Graphics& g)
             std::wstring t = L"+   " + std::wstring(TR(L"Importer un son"));
             Txt(g, t.c_str(), 13, false, hot ? cText : Color(255, 214, 210, 236), RF(ir), StringAlignmentCenter);
         }
-        Txt(g, TR(L"mp3 / wav · 10 s max"), 11, false, cMuted, RectF((REAL)ir.left - 316.0f, card.Y + 22.0f, 300.0f, 16.0f), StringAlignmentFar);
+        Txt(g, TR(L"mp3 / wav"), 11, false, cMuted, RectF((REAL)ir.left - 316.0f, card.Y + 22.0f, 300.0f, 16.0f), StringAlignmentFar);
     }
     FillRound(g, RectF(card.X + 12.0f, card.Y + (REAL)kSbHdrH, (REAL)kSbCellW, (REAL)(8 + std::max(nVis, 1) * kSbRowH)), 16, Color(46, 0, 0, 0));   // fond des lignes
     if (nVis == 0)
@@ -6292,7 +6294,7 @@ static void SbPick(int s)
     ofn.lpstrFilter = L"MP3 / WAV (*.mp3;*.wav)\0*.mp3;*.wav\0";
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = TR(L"Importer un son (.mp3 / .wav, 10 s max)");
+    ofn.lpstrTitle = TR(L"Importer un son (.mp3 / .wav)");
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | OFN_HIDEREADONLY;
     if (GetOpenFileNameW(&ofn)) SbImport(s, file);
     Redraw();

@@ -6,11 +6,11 @@
 #include <windows.h>
 #include <strsafe.h>
 
-#define SB_MAX_SOUNDS   10                    // 10 sons importés au maximum
+#define SB_MAX_SOUNDS   15                    // 15 sons importés au maximum
 #define SB_RATE         48000                 // les sons sont stockés en mono, 48 kHz, entiers 16 bits
-#define SB_MAX_SECONDS  10                    // durée maximale d'un son
+#define SB_MAX_SECONDS  60                    // durée maximale d'un son (taille du tampon réservé à chaque case)
 #define SB_MAX_FRAMES   (SB_RATE * SB_MAX_SECONDS)
-#define SB_MAGIC        0x33425350            // 'PSB3'
+#define SB_MAGIC        0x34425350            // 'PSB4' (la disposition de sounds.bin a changé : l'ancien fichier est réinitialisé)
 
 struct SbSlot {
     volatile LONG serial;      // incrémenté à chaque déclenchement : l'APO et l'application repartent alors du début du son

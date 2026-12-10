@@ -44,7 +44,7 @@ Microphone > Windows audio engine > [ SpectrAPO ] > Discord / Games / ...
 - Each effect can be turned on and off with its own **hotkey**
 
 **And more**
-- **Soundboard**: 10 sounds (.mp3 / .wav, 10 s max), one hotkey and one volume per sound, played into your microphone *and* your speakers. Effects can be applied to the sounds
+- **Soundboard**: up to 15 sounds (.mp3 / .wav, up to 60 s each), one hotkey and one volume per sound, played into your microphone *and* your speakers. Effects can be applied to the sounds
 
   <img src="docs/soundboard.png" alt="Soundboard" width="600">
 
